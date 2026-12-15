@@ -1,10 +1,13 @@
 import { type App, Modal, Notice } from "obsidian";
 import {
+  type CustomExamTargetMode,
   type QuestionType,
   type Quiz,
   buildCustomExamQuiz,
   collectAvailableTags,
   filterQuestionsForCustomExam,
+  formatNumber,
+  summarizeQuestionPool,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import type { QuizFileEntry } from "../vaultService";
@@ -22,14 +25,23 @@ export class CustomExamModal extends Modal {
   private selectedQuizIds: Set<string>;
   private selectedTypes: Set<QuestionType> = new Set(["mc", "free", "card"]);
   private selectedTags: Set<string> = new Set();
+
+  private targetMode: CustomExamTargetMode = "points";
   private desiredCount = 15;
-  private timeMin: number | null = null;
+  private desiredPoints = 60;
+  private balanceByFolder = true;
+  private autoTimeFromPoints = true;
+  private manualTimeMin: number | null = null;
   private shuffleQuestions = true;
 
   private tagsWrapEl: HTMLElement | null = null;
   private matchBadgeEl: HTMLElement | null = null;
+  private breakdownNoteEl: HTMLElement | null = null;
   private destNoteEl: HTMLElement | null = null;
-  private countInputEl: HTMLInputElement | null = null;
+  private targetLabelEl: HTMLLabelElement | null = null;
+  private targetInputEl: HTMLInputElement | null = null;
+  private timeInputEl: HTMLInputElement | null = null;
+  private balanceWrapEl: HTMLElement | null = null;
   private startBtnEl: HTMLButtonElement | null = null;
   private quizCheckboxes: Map<string, HTMLInputElement> = new Map();
   private folderCheckboxes: Map<string, { input: HTMLInputElement; quizIds: string[] }> = new Map();
@@ -68,13 +80,13 @@ export class CustomExamModal extends Modal {
 
     contentEl.createEl("p", {
       cls: "mse-muted",
-      text: "Mix questions from one or more quizzes in memory — no extra quiz file is created, only the exam session.",
+      text: "Mix questions across subjects, question types, and tags in memory — supports point budgets (1 pt = 1 min) and balanced multi-subject exams (e.g. 2 × 60 pts = 120 min).",
     });
 
     // 1. Source quizzes grouped by folder
     const sourcesSection = contentEl.createDiv({ cls: "mse-mixer-section" });
     const sourcesHead = sourcesSection.createDiv({ cls: "mse-mixer-section-head" });
-    sourcesHead.createEl("strong", { text: "Source quizzes" });
+    sourcesHead.createEl("strong", { text: "Subjects & source quizzes" });
     const bulkBtns = sourcesHead.createDiv({ cls: "mse-btn-row" });
 
     const selectAllBtn = bulkBtns.createEl("button", { text: "Select all", cls: "mse-btn-sm" });
@@ -119,9 +131,13 @@ export class CustomExamModal extends Modal {
       folderInput.checked = true;
       folderLabel.createSpan({ cls: "mse-mixer-folder-name", text: folder });
       const folderQCount = items.reduce((sum, i) => sum + i.quiz.questions.length, 0);
+      const folderPts = items.reduce(
+        (sum, i) => sum + i.quiz.questions.reduce((qs, q) => qs + q.points, 0),
+        0,
+      );
       folderLabel.createSpan({
         cls: "mse-muted",
-        text: `(${folderQCount} question${folderQCount === 1 ? "" : "s"})`,
+        text: `(${folderQCount} q · ${formatNumber(folderPts)} pts)`,
       });
 
       this.folderCheckboxes.set(folder, { input: folderInput, quizIds: folderQuizIds });
@@ -145,9 +161,10 @@ export class CustomExamModal extends Modal {
         const qInput = qLabel.createEl("input", { attr: { type: "checkbox" } });
         qInput.checked = true;
         qLabel.createSpan({ text: item.quiz.title });
+        const quizPts = item.quiz.questions.reduce((sum, q) => sum + q.points, 0);
         qLabel.createSpan({
           cls: "mse-muted",
-          text: `${item.quiz.questions.length} q`,
+          text: `${item.quiz.questions.length} q · ${formatNumber(quizPts)} pts`,
         });
 
         this.quizCheckboxes.set(item.quiz.quizId, qInput);
@@ -200,42 +217,112 @@ export class CustomExamModal extends Modal {
     });
     this.tagsWrapEl = tagsSection.createDiv({ cls: "mse-mixer-tags-wrap" });
 
-    // 4. Count, time limit & shuffle
-    const configSection = contentEl.createDiv({ cls: "mse-mixer-section mse-mixer-config-grid" });
+    // 4. Target mode (Points vs. Question count) + quick presets (60 pts, 120 pts)
+    const targetSection = contentEl.createDiv({ cls: "mse-mixer-section" });
+    const targetHead = targetSection.createDiv({ cls: "mse-mixer-section-head" });
+    targetHead.createEl("strong", { text: "Exam size & timing (1 pt = 1 min)" });
 
-    const countField = configSection.createDiv({ cls: "mse-mixer-field" });
-    countField.createEl("label", { text: "Questions to draw", attr: { for: "mse-mixer-count" } });
-    this.countInputEl = countField.createEl("input", {
-      attr: { id: "mse-mixer-count", type: "number", min: "1", max: "500" },
+    const presetsRow = targetHead.createDiv({ cls: "mse-btn-row" });
+    for (const presetPts of [30, 60, 120]) {
+      const presetBtn = presetsRow.createEl("button", {
+        text: `${presetPts} pts / ${presetPts} min`,
+        cls: "mse-btn-sm",
+        attr: { type: "button" },
+      });
+      presetBtn.addEventListener("click", () => {
+        this.targetMode = "points";
+        this.desiredPoints = presetPts;
+        this.autoTimeFromPoints = true;
+        modeSelect.value = "points";
+        autoTimeCheck.checked = true;
+        this.syncTargetControls();
+        this.refreshMatchSummary();
+      });
+    }
+
+    const configGrid = targetSection.createDiv({ cls: "mse-mixer-config-grid" });
+
+    const modeField = configGrid.createDiv({ cls: "mse-mixer-field" });
+    modeField.createEl("label", { text: "Draw target", attr: { for: "mse-mixer-mode" } });
+    const modeSelect = modeField.createEl("select", {
+      cls: "dropdown",
+      attr: { id: "mse-mixer-mode" },
     });
-    this.countInputEl.value = String(this.desiredCount);
-    this.countInputEl.addEventListener("input", () => {
-      const parsed = Number.parseInt(this.countInputEl?.value ?? "", 10);
+    modeSelect.createEl("option", { value: "points", text: "Target points (e.g. 60 / 120 pts)" });
+    modeSelect.createEl("option", { value: "count", text: "Question count" });
+    modeSelect.value = this.targetMode;
+    modeSelect.addEventListener("change", () => {
+      this.targetMode = modeSelect.value === "count" ? "count" : "points";
+      this.syncTargetControls();
+      this.refreshMatchSummary();
+    });
+
+    const targetField = configGrid.createDiv({ cls: "mse-mixer-field" });
+    this.targetLabelEl = targetField.createEl("label", {
+      text: "Target points",
+      attr: { for: "mse-mixer-target" },
+    });
+    this.targetInputEl = targetField.createEl("input", {
+      attr: { id: "mse-mixer-target", type: "number", min: "1", max: "600" },
+    });
+    this.targetInputEl.addEventListener("input", () => {
+      const parsed = Number.parseInt(this.targetInputEl?.value ?? "", 10);
       if (Number.isFinite(parsed) && parsed > 0) {
-        this.desiredCount = parsed;
+        if (this.targetMode === "points") {
+          this.desiredPoints = parsed;
+        } else {
+          this.desiredCount = parsed;
+        }
+        this.refreshMatchSummary();
       }
     });
 
-    const timeField = configSection.createDiv({ cls: "mse-mixer-field" });
+    const timeField = configGrid.createDiv({ cls: "mse-mixer-field" });
     timeField.createEl("label", {
-      text: "Time limit in minutes (optional)",
+      text: "Time limit (minutes)",
       attr: { for: "mse-mixer-time" },
     });
-    const timeInput = timeField.createEl("input", {
+    this.timeInputEl = timeField.createEl("input", {
       attr: { id: "mse-mixer-time", type: "number", min: "1", max: "600", placeholder: "Untimed" },
     });
-    timeInput.addEventListener("input", () => {
-      const raw = timeInput.value.trim();
+    this.timeInputEl.addEventListener("input", () => {
+      const raw = this.timeInputEl?.value.trim() ?? "";
       if (!raw) {
-        this.timeMin = null;
+        this.manualTimeMin = null;
         return;
       }
       const parsed = Number.parseInt(raw, 10);
-      this.timeMin = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      this.manualTimeMin = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
     });
 
-    const shuffleRow = contentEl.createDiv({ cls: "mse-mixer-shuffle-row" });
-    const shuffleLabel = shuffleRow.createEl("label", { cls: "mse-chip-toggle" });
+    // Toggles row: auto 1 pt = 1 min, balanced multi-subject split, shuffle
+    const togglesCol = targetSection.createDiv({ cls: "mse-mixer-toggles" });
+
+    const autoTimeLabel = togglesCol.createEl("label", { cls: "mse-chip-toggle" });
+    const autoTimeCheck = autoTimeLabel.createEl("input", { attr: { type: "checkbox" } });
+    autoTimeCheck.checked = this.autoTimeFromPoints;
+    autoTimeLabel.createSpan({
+      text: "Auto time limit from drawn points (1 pt = 1 min)",
+    });
+    autoTimeCheck.addEventListener("change", () => {
+      this.autoTimeFromPoints = autoTimeCheck.checked;
+      this.syncTargetControls();
+      this.refreshMatchSummary();
+    });
+
+    this.balanceWrapEl = togglesCol.createDiv();
+    const balanceLabel = this.balanceWrapEl.createEl("label", { cls: "mse-chip-toggle" });
+    const balanceCheck = balanceLabel.createEl("input", { attr: { type: "checkbox" } });
+    balanceCheck.checked = this.balanceByFolder;
+    balanceLabel.createSpan({
+      text: "Balance evenly across selected subject folders (ideal for 2 × 60 pt combined exams)",
+    });
+    balanceCheck.addEventListener("change", () => {
+      this.balanceByFolder = balanceCheck.checked;
+      this.refreshMatchSummary();
+    });
+
+    const shuffleLabel = togglesCol.createEl("label", { cls: "mse-chip-toggle" });
     const shuffleInput = shuffleLabel.createEl("input", { attr: { type: "checkbox" } });
     shuffleInput.checked = this.shuffleQuestions;
     shuffleLabel.createSpan({ text: "Shuffle question order" });
@@ -246,6 +333,7 @@ export class CustomExamModal extends Modal {
     // Live match summary + destination folder indicator
     const statusBox = contentEl.createDiv({ cls: "mse-mixer-status" });
     this.matchBadgeEl = statusBox.createSpan({ cls: "mse-badge mse-badge-accent" });
+    this.breakdownNoteEl = statusBox.createDiv({ cls: "mse-muted" });
     this.destNoteEl = statusBox.createDiv({ cls: "mse-muted" });
 
     // Footer buttons
@@ -261,12 +349,36 @@ export class CustomExamModal extends Modal {
       void this.handleStartCustomExam();
     });
 
+    this.syncTargetControls();
     this.refreshTagsUI();
     this.refreshMatchSummary();
   }
 
   onClose(): void {
     this.contentEl.empty();
+  }
+
+  private syncTargetControls(): void {
+    if (this.targetLabelEl) {
+      this.targetLabelEl.setText(
+        this.targetMode === "points" ? "Target total points" : "Questions to draw",
+      );
+    }
+    if (this.targetInputEl) {
+      this.targetInputEl.value = String(
+        this.targetMode === "points" ? this.desiredPoints : this.desiredCount,
+      );
+    }
+    if (this.timeInputEl) {
+      this.timeInputEl.disabled = this.autoTimeFromPoints;
+      if (this.autoTimeFromPoints) {
+        this.timeInputEl.placeholder = "Auto (1 pt = 1 min)";
+        this.timeInputEl.value = "";
+      } else {
+        this.timeInputEl.placeholder = "Untimed";
+        this.timeInputEl.value = this.manualTimeMin !== null ? String(this.manualTimeMin) : "";
+      }
+    }
   }
 
   private getSelectedQuizzes(): ValidQuizEntry[] {
@@ -295,7 +407,6 @@ export class CustomExamModal extends Modal {
     const selectedQuizzes = this.getSelectedQuizzes().map((v) => v.quiz);
     const availableTags = collectAvailableTags(selectedQuizzes);
 
-    // Drop previously selected tags that no longer exist in selected quizzes
     const availableSet = new Set(availableTags);
     for (const tag of [...this.selectedTags]) {
       if (!availableSet.has(tag)) {
@@ -329,39 +440,57 @@ export class CustomExamModal extends Modal {
     }
   }
 
-  private getMatchingQuestionCount(): number {
-    const selected = this.getSelectedQuizzes().map((v) => v.quiz);
-    if (selected.length === 0 || this.selectedTypes.size === 0) {
-      return 0;
-    }
-    return filterQuestionsForCustomExam(selected, {
-      types: [...this.selectedTypes],
-      tags: [...this.selectedTags],
-    }).length;
-  }
-
   private refreshMatchSummary(): void {
-    const count = this.getMatchingQuestionCount();
+    const selectedEntries = this.getSelectedQuizzes();
+    const selectedQuizzes = selectedEntries.map((v) => v.quiz);
+    const matching =
+      selectedQuizzes.length === 0 || this.selectedTypes.size === 0
+        ? []
+        : filterQuestionsForCustomExam(selectedQuizzes, {
+            types: [...this.selectedTypes],
+            tags: [...this.selectedTags],
+          });
+
+    const stats = summarizeQuestionPool(matching);
+    const selectedFolders = new Set(selectedEntries.map((e) => e.folder));
+    const folderCount = selectedFolders.size;
+
+    if (this.balanceWrapEl) {
+      this.balanceWrapEl.toggleClass("mse-hidden", folderCount < 2);
+    }
+
     if (this.matchBadgeEl) {
       this.matchBadgeEl.setText(
-        `${count} matching question${count === 1 ? "" : "s"} available`,
+        `${stats.totalQuestions} matching question${stats.totalQuestions === 1 ? "" : "s"} · ${formatNumber(stats.totalPoints)} pts available`,
       );
-      this.matchBadgeEl.toggleClass("mse-badge-accent", count > 0);
-      this.matchBadgeEl.toggleClass("mse-badge-err", count === 0);
+      this.matchBadgeEl.toggleClass("mse-badge-accent", stats.totalQuestions > 0);
+      this.matchBadgeEl.toggleClass("mse-badge-err", stats.totalQuestions === 0);
     }
 
-    if (this.countInputEl && count > 0) {
-      this.countInputEl.max = String(count);
+    if (this.breakdownNoteEl) {
+      const parts = [
+        `Pool: ${stats.mcCount} MC · ${stats.freeCount} Free · ${stats.cardCount} Card`,
+      ];
+      if (this.targetMode === "points" && stats.totalQuestions > 0) {
+        const effPts = Math.min(this.desiredPoints, stats.totalPoints);
+        const perFolderNote =
+          this.balanceByFolder && folderCount > 1
+            ? ` (~${formatNumber(Math.round((this.desiredPoints / folderCount) * 10) / 10)} pts × ${folderCount} subjects)`
+            : "";
+        const timeNote = this.autoTimeFromPoints ? ` → ~${Math.ceil(effPts)} min` : "";
+        parts.push(`Target: ${formatNumber(effPts)} pts${perFolderNote}${timeNote}`);
+      }
+      this.breakdownNoteEl.setText(parts.join("  |  "));
     }
 
     if (this.destNoteEl) {
-      const selectedPaths = this.getSelectedQuizzes().map((v) => v.entry.file.path);
+      const selectedPaths = selectedEntries.map((v) => v.entry.file.path);
       const destDir = this.plugin.vaultService.getCustomExamSessionsDir(selectedPaths);
       this.destNoteEl.setText(`Saves session to: ${destDir}/`);
     }
 
     if (this.startBtnEl) {
-      this.startBtnEl.disabled = count === 0;
+      this.startBtnEl.disabled = stats.totalQuestions === 0;
     }
   }
 
@@ -372,13 +501,23 @@ export class CustomExamModal extends Modal {
       return;
     }
 
+    const folderByQuizId = new Map<string, string>();
+    for (const item of selectedEntries) {
+      folderByQuizId.set(item.quiz.quizId, item.folder);
+    }
+
     const customQuiz = buildCustomExamQuiz(
       selectedEntries.map((v) => v.quiz),
       {
         types: [...this.selectedTypes],
         tags: [...this.selectedTags],
+        targetMode: this.targetMode,
         count: this.desiredCount,
-        timeMin: this.timeMin,
+        targetPoints: this.desiredPoints,
+        balanceByFolder: this.balanceByFolder,
+        folderByQuizId,
+        autoTimeFromPoints: this.autoTimeFromPoints,
+        timeMin: this.manualTimeMin,
         shuffleQuestions: this.shuffleQuestions,
       },
     );

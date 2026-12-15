@@ -5,6 +5,7 @@ import {
   collectAvailableTags,
   filterQuestionsForCustomExam,
   parseQuiz,
+  summarizeQuestionPool,
 } from "../src/formats";
 import {
   resolveCustomExamSessionsDir,
@@ -177,5 +178,44 @@ describe("custom exam mixer", () => {
       () => false,
     );
     expect(centralDir).toBe("01 - Studium/md-study-engine/sessions");
+  });
+
+  it("draws by target points, balances evenly across combined subjects, and sets 1 pt = 1 min auto time", () => {
+    const quizzes = loadFixtureQuizzes();
+    // QUIZ_A has 1 MC (1 pt) + 1 Free (3 pts) = 4 pts
+    // QUIZ_B has 1 Card (1 pt) + 1 MC (1 pt) = 2 pts
+    const stats = summarizeQuestionPool(filterQuestionsForCustomExam(quizzes, {}));
+    expect(stats).toEqual({
+      totalQuestions: 4,
+      totalPoints: 6,
+      mcCount: 2,
+      freeCount: 1,
+      cardCount: 1,
+    });
+
+    const balanced = buildCustomExamQuiz(
+      quizzes,
+      {
+        count: 10,
+        targetMode: "points",
+        targetPoints: 4,
+        balanceByFolder: true,
+        autoTimeFromPoints: true,
+        timeMin: null,
+        shuffleQuestions: false,
+      },
+      () => 0.5,
+    );
+
+    expect(balanced).not.toBeNull();
+    const drawnPts = balanced!.questions.reduce((s, q) => s + q.points, 0);
+    // 2 pts budget per folder -> 1 pt from IT-Recht (mc, since 3pt free > 2pt) + 2 pts from IT Sicherheit = 3 pts (or topped up to 4 pts if remaining fits)
+    expect(drawnPts).toBeLessThanOrEqual(4);
+    expect(drawnPts).toBeGreaterThanOrEqual(2);
+    // Both subjects represented
+    const quizIds = new Set(balanced!.questions.map((q) => q.quizId));
+    expect(quizIds.size).toBe(2);
+    // 1 pt = 1 min auto time limit
+    expect(balanced!.timeMin).toBe(Math.ceil(drawnPts));
   });
 });

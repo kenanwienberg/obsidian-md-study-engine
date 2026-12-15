@@ -1429,8 +1429,8 @@
 
 .mse-mixer-config-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .mse-mixer-field {
@@ -1440,8 +1440,11 @@
   font-size: var(--font-ui-small);
 }
 
-.mse-mixer-shuffle-row {
+.mse-mixer-toggles {
   margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .mse-mixer-status {

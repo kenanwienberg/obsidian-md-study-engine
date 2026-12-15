@@ -1,6 +1,8 @@
-/** Pure filtering, sampling, and session-target resolution for Custom Mixed Exams. */
+/** Pure filtering, point/folder-balanced sampling, and session-target resolution for Custom Mixed Exams. */
 
 import type { Question, QuestionType, Quiz } from "./models";
+
+export type CustomExamTargetMode = "count" | "points";
 
 export interface CustomExamFilter {
   /** Restrict to questions coming from these quiz IDs. Empty/undefined includes all provided quizzes. */
@@ -9,14 +11,32 @@ export interface CustomExamFilter {
   readonly types?: readonly QuestionType[];
   /** Optional topic tags (OR match: question matches if it contains at least one selected tag). */
   readonly tags?: readonly string[];
-  /** Maximum number of questions to draw. */
+  /** Draw by question count (default) or by target total points (e.g. 60 or 120 pts). */
+  readonly targetMode?: CustomExamTargetMode;
+  /** Maximum number of questions to draw when targetMode === "count". */
   readonly count: number;
-  /** Optional time limit in minutes (null = untimed). */
+  /** Target total points when targetMode === "points" (e.g. 60 pts for a 60-min exam). */
+  readonly targetPoints?: number;
+  /** Split target count/points evenly across selected subject/module folders (ideal for 2x60 pt combined exams). */
+  readonly balanceByFolder?: boolean;
+  /** Optional explicit folder key per quizId for balancing (defaults to parent folder of quiz.path). */
+  readonly folderByQuizId?: ReadonlyMap<string, string>;
+  /** Automatically set time limit to 1 minute per point (rounded up, min 1 min) based on drawn questions. */
+  readonly autoTimeFromPoints?: boolean;
+  /** Explicit time limit in minutes (used when autoTimeFromPoints is false; null = untimed). */
   readonly timeMin: number | null;
   /** Whether to shuffle the drawn questions (default: true). */
   readonly shuffleQuestions?: boolean;
   /** Optional custom exam title. */
   readonly title?: string;
+}
+
+export interface PoolStats {
+  readonly totalQuestions: number;
+  readonly totalPoints: number;
+  readonly mcCount: number;
+  readonly freeCount: number;
+  readonly cardCount: number;
 }
 
 /** Filter questions across quizzes by quiz IDs, question types, and optional topic tags. */
@@ -60,6 +80,29 @@ export function filterQuestionsForCustomExam(
   return matched;
 }
 
+/** Compute question count, type breakdown, and total points for a question pool. */
+export function summarizeQuestionPool(questions: readonly Question[]): PoolStats {
+  let totalPoints = 0;
+  let mcCount = 0;
+  let freeCount = 0;
+  let cardCount = 0;
+
+  for (const q of questions) {
+    totalPoints += q.points;
+    if (q.type === "mc") mcCount += 1;
+    else if (q.type === "free") freeCount += 1;
+    else cardCount += 1;
+  }
+
+  return {
+    totalQuestions: questions.length,
+    totalPoints: Math.round(totalPoints * 100) / 100,
+    mcCount,
+    freeCount,
+    cardCount,
+  };
+}
+
 /** Collect all unique tags present across the given quizzes (sorted alphabetically). */
 export function collectAvailableTags(quizzes: readonly Quiz[]): string[] {
   const tags = new Set<string>();
@@ -76,9 +119,49 @@ export function collectAvailableTags(quizzes: readonly Quiz[]): string[] {
   return [...tags].sort((a, b) => a.localeCompare(b));
 }
 
+function shuffleInPlace<T>(items: T[], rng: () => number): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = items[i]!;
+    items[i] = items[j]!;
+    items[j] = tmp;
+  }
+  return items;
+}
+
+function drawByPoints(pool: readonly Question[], targetPoints: number): Question[] {
+  const budget = Math.max(0.5, targetPoints);
+  const picked: Question[] = [];
+  let sum = 0;
+
+  for (const q of pool) {
+    if (sum + q.points <= budget + 1e-9) {
+      picked.push(q);
+      sum += q.points;
+    }
+    if (sum >= budget - 1e-9) {
+      break;
+    }
+  }
+
+  // Ensure at least one question is drawn if every single question exceeded the tiny budget
+  if (picked.length === 0 && pool.length > 0) {
+    picked.push(pool[0]!);
+  }
+  return picked;
+}
+
+function defaultFolderKey(quiz: Quiz): string {
+  if (!quiz.path) return quiz.quizId;
+  const norm = quiz.path.replace(/\\/g, "/");
+  const idx = norm.lastIndexOf("/");
+  return idx === -1 ? "/" : norm.slice(0, idx);
+}
+
 /**
- * Build an in-memory synthetic `Quiz` (`quizId: "custom"`) by filtering and randomly sampling
- * questions across one or more vault quizzes. Returns `null` if no questions match.
+ * Build an in-memory synthetic `Quiz` (`quizId: "custom"`) by filtering and sampling questions
+ * across one or more vault quizzes. Supports count or target-points sampling, optional balanced
+ * drawing across selected subject folders (e.g. 2x60 pt combined exams), and 1 pt = 1 min auto-timing.
  */
 export function buildCustomExamQuiz(
   quizzes: readonly Quiz[],
@@ -90,22 +173,104 @@ export function buildCustomExamQuiz(
     return null;
   }
 
-  const ordered = [...pool];
+  const targetMode: CustomExamTargetMode = filter.targetMode ?? "count";
   const shouldShuffle = filter.shuffleQuestions !== false;
-  if (shouldShuffle && ordered.length > 1) {
-    for (let i = ordered.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      const tmp = ordered[i]!;
-      ordered[i] = ordered[j]!;
-      ordered[j] = tmp;
+
+  const folderMap = new Map<string, string>();
+  for (const quiz of quizzes) {
+    folderMap.set(quiz.quizId, filter.folderByQuizId?.get(quiz.quizId) ?? defaultFolderKey(quiz));
+  }
+
+  let selected: Question[] = [];
+
+  // Group by folder when balancing across multiple folders
+  const byFolder = new Map<string, Question[]>();
+  for (const q of pool) {
+    const folder = folderMap.get(q.quizId) ?? q.quizId;
+    const list = byFolder.get(folder);
+    if (list) list.push(q);
+    else byFolder.set(folder, [q]);
+  }
+
+  if (filter.balanceByFolder && byFolder.size > 1) {
+    const folderBuckets = [...byFolder.values()].map((list) =>
+      shouldShuffle ? shuffleInPlace([...list], rng) : [...list],
+    );
+    const numFolders = folderBuckets.length;
+
+    if (targetMode === "points") {
+      const totalTargetPts = Math.max(1, filter.targetPoints ?? 60);
+      const perFolderPts = totalTargetPts / numFolders;
+      const pickedIds = new Set<string>();
+      let accumulatedPts = 0;
+
+      for (const bucket of folderBuckets) {
+        const slice = drawByPoints(bucket, perFolderPts);
+        for (const q of slice) {
+          selected.push(q);
+          pickedIds.add(q.questionId);
+          accumulatedPts += q.points;
+        }
+      }
+
+      // Top up remaining point budget from any unpicked questions if one folder ran short
+      const remainingBudget = totalTargetPts - accumulatedPts;
+      if (remainingBudget >= 0.5) {
+        const leftovers = folderBuckets.flat().filter((q) => !pickedIds.has(q.questionId));
+        if (shouldShuffle) shuffleInPlace(leftovers, rng);
+        for (const q of leftovers) {
+          if (accumulatedPts + q.points <= totalTargetPts + 1e-9) {
+            selected.push(q);
+            accumulatedPts += q.points;
+          }
+          if (accumulatedPts >= totalTargetPts - 1e-9) break;
+        }
+      }
+    } else {
+      const totalCount = Math.max(1, Math.min(Math.floor(filter.count), pool.length));
+      const basePerFolder = Math.floor(totalCount / numFolders);
+      let remainder = totalCount % numFolders;
+      const pickedIds = new Set<string>();
+
+      for (const bucket of folderBuckets) {
+        const quota = basePerFolder + (remainder > 0 ? 1 : 0);
+        if (remainder > 0) remainder -= 1;
+        const slice = bucket.slice(0, quota);
+        for (const q of slice) {
+          selected.push(q);
+          pickedIds.add(q.questionId);
+        }
+      }
+
+      // Top up if a folder had fewer questions than its quota
+      if (selected.length < totalCount) {
+        const leftovers = folderBuckets.flat().filter((q) => !pickedIds.has(q.questionId));
+        if (shouldShuffle) shuffleInPlace(leftovers, rng);
+        selected.push(...leftovers.slice(0, totalCount - selected.length));
+      }
+    }
+
+    if (shouldShuffle && selected.length > 1) {
+      shuffleInPlace(selected, rng);
+    }
+  } else {
+    const ordered = shouldShuffle ? shuffleInPlace([...pool], rng) : [...pool];
+    if (targetMode === "points") {
+      selected = drawByPoints(ordered, Math.max(1, filter.targetPoints ?? 60));
+    } else {
+      const limit = Math.max(1, Math.min(Math.floor(filter.count), ordered.length));
+      selected = ordered.slice(0, limit);
     }
   }
 
-  const limit = Math.max(1, Math.min(Math.floor(filter.count), ordered.length));
-  const selected = ordered.slice(0, limit);
+  if (selected.length === 0) {
+    return null;
+  }
 
   const mergedTags: string[] = [];
+  let totalPts = 0;
   for (const q of selected) {
+    totalPts += q.points;
     for (const tag of q.tags) {
       if (!mergedTags.includes(tag)) {
         mergedTags.push(tag);
@@ -113,15 +278,26 @@ export function buildCustomExamQuiz(
     }
   }
 
+  const roundedPts = Math.round(totalPts * 100) / 100;
+  const resolvedTimeMin = filter.autoTimeFromPoints
+    ? Math.max(1, Math.ceil(roundedPts))
+    : filter.timeMin !== null && filter.timeMin > 0
+      ? Math.floor(filter.timeMin)
+      : null;
+
   const countLabel = selected.length === 1 ? "1 question" : `${selected.length} questions`;
-  const title = filter.title?.trim() || `Custom Exam – ${countLabel}`;
+  const title =
+    filter.title?.trim() ||
+    (targetMode === "points"
+      ? `Custom Exam – ${countLabel} (${roundedPts} pts)`
+      : `Custom Exam – ${countLabel}`);
 
   return {
     quizId: "custom",
     title,
     questions: selected,
     tags: mergedTags,
-    timeMin: filter.timeMin !== null && filter.timeMin > 0 ? Math.floor(filter.timeMin) : null,
+    timeMin: resolvedTimeMin,
     source: null,
     formatVersion: 1,
     path: null,
