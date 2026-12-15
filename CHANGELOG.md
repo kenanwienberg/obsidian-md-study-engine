@@ -1,8 +1,13 @@
 # Changelog
 
-All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in this file.
+All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study Engine) are documented in this file.
 
 ## [Unreleased]
+
+## [0.3.2] - 2026-12-15
+
+### Changed
+- **New name: Mockdown Exams** (formerly MD Study Engine) in the plugin list, the Study Hub and exam tabs, the ribbon tooltip, the settings button tooltip, README and the FORMAT.md / AGENTS.md / demo quiz templates. The plugin ID `md-study-engine`, the shared `md-study-engine` folder in your vault and all file formats stay the same, so updates and existing notes keep working. Existing FORMAT.md and AGENTS.md files are not rewritten.
 
 ## [0.3.1] - 2026-12-15
 

@@ -76,7 +76,7 @@ describe("HubView header", () => {
   it("does not repeat the plugin name as a heading (tab and view header show it)", async () => {
     const { root } = await renderHub({ hasFormatMd: true, hasAgentsMd: true, quizCount: 1 });
     expect(root.querySelector("h1")).toBeNull();
-    expect(root.textContent).not.toContain("MD Study Engine");
+    expect(root.textContent).not.toContain("Mockdown Exams");
   });
 
   it("hides the guide behind a '?' button once agent files and sets exist", async () => {

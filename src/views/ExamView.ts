@@ -127,7 +127,7 @@ export class ExamView extends ItemView {
         ? `Results: ${this.session.quizTitle}`
         : `Exam: ${this.session.quizTitle}`;
     }
-    return "MD Study Engine";
+    return "Mockdown Exams";
   }
 
   getIcon(): string {
@@ -408,7 +408,7 @@ export class ExamView extends ItemView {
   private renderEmptyState(): void {
     this.contentEl.empty();
     const wrap = this.contentEl.createDiv({ cls: "mse-exam-container mse-empty-state" });
-    wrap.createEl("h2", { text: "MD Study Engine" });
+    wrap.createEl("h2", { text: "Mockdown Exams" });
     wrap.createEl("p", {
       cls: "mse-muted",
       text: "Open the Study Hub or choose a quiz note to start a distraction-free mock exam.",

@@ -1,4 +1,6 @@
-# MD Study Engine
+# Mockdown Exams
+
+*Formerly MD Study Engine. Plugin ID and the `md-study-engine` folder in your vault stay the same.*
 
 Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.
 
@@ -36,7 +38,7 @@ Turn your lecture notes into mock exams. Get graded by your agent. Repeat what y
 
 ## Privacy & Local-First Design
 
-MD Study Engine runs **100% locally** inside your vault. It makes **no network requests**, collects **no telemetry**, requires **no accounts or API keys**, and only reads/writes plain Markdown notes inside your Obsidian vault.
+Mockdown Exams runs **100% locally** inside your vault. It makes **no network requests**, collects **no telemetry**, requires **no accounts or API keys**, and only reads/writes plain Markdown notes inside your Obsidian vault.
 
 - **Vault access:** The plugin looks through the list of notes in your vault (via Obsidian's metadata cache) to find quiz, session and review notes wherever you keep them. It only reads notes marked with `exam:` frontmatter and only writes its own session notes, FORMAT.md and AGENTS.md.
 - **Clipboard:** Only written to, and only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
@@ -46,19 +48,19 @@ MD Study Engine runs **100% locally** inside your vault. It makes **no network r
 ### From Community Plugins (once listed)
 
 1. Open *Settings → Community plugins → Browse*.
-2. Search for **MD Study Engine**, install, and enable it.
+2. Search for **Mockdown Exams**, install, and enable it.
 
 ### Via BRAT (Beta / Early Access)
 
 1. Install **BRAT** from *Settings → Community plugins → Browse*.
 2. Open BRAT settings → **Add beta plugin** → enter `kenanwienberg/obsidian-md-study-engine`.
-3. Enable **MD Study Engine** under *Settings → Community plugins*.
+3. Enable **Mockdown Exams** under *Settings → Community plugins*.
 
 ### Manual Installation
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/kenanwienberg/obsidian-md-study-engine/releases/latest).
 2. Copy them into `<your-vault>/.obsidian/plugins/md-study-engine/`.
-3. Reload Obsidian and enable **MD Study Engine** under *Settings → Community plugins*.
+3. Reload Obsidian and enable **Mockdown Exams** under *Settings → Community plugins*.
 
 ## Development
 
