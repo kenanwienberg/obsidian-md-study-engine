@@ -1011,13 +1011,9 @@ export class ExamView extends ItemView {
         ? "Next step: Grade with your AI agent"
         : "Session saved as Markdown",
     });
-    const studyPaths = this.plugin.vaultService.getStudyPaths();
-    const handoffDocs = studyPaths.errorTypesFile
-      ? "this session file, your error-types catalog, and FORMAT.md"
-      : "this session file and FORMAT.md";
     handoff.createEl("p", {
       text: needsAgentGrading
-        ? `Copy the ready-to-paste grading prompt below and send it to Claude Code, Cowork, Antigravity, Codex, or Cursor. It points your agent directly to ${handoffDocs}.`
+        ? "Copy the ready-to-paste grading prompt below and send it to Claude Code, Cowork, Antigravity, Codex, or Cursor. It points your agent directly to this session file and FORMAT.md."
         : "All multiple-choice questions are auto-graded. You can still send this session to your AI agent for mistake analysis or targeted follow-up drills.",
     });
 

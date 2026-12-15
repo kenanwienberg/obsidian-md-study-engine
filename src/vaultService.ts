@@ -17,7 +17,6 @@ import {
   FORMAT_MD_CONTENT,
   OBSIDIAN_AGENTS_MD_CONTENT,
   STARTER_DEMO_QUIZ_MD,
-  STARTER_ERROR_TYPES_MD,
   type SessionStorageMode,
   type SessionTargetDirs,
   type StudyPaths,
@@ -102,24 +101,20 @@ export class VaultService {
     return detectExistingStudyFolder(folderPaths, this.getStudyFolder(), filePaths);
   }
 
-  /** Check which core and optional agent files already exist in the current study folder. */
+  /** Check which core agent files already exist in the current shared study folder. */
   getAgentFilesStatus(): {
     paths: StudyPaths;
     hasFormatMd: boolean;
     hasAgentsMd: boolean;
-    hasErrorTypes: boolean;
     allReady: boolean;
   } {
     const paths = this.getStudyPaths();
     const hasFormatMd = this.vaultPathExists(paths.formatFile);
     const hasAgentsMd = this.vaultPathExists(paths.agentsFile);
-    const hasErrorTypes = paths.errorTypesFile !== null;
     return {
       paths,
       hasFormatMd,
       hasAgentsMd,
-      hasErrorTypes,
-      // Core readiness depends only on FORMAT.md & AGENTS.md; error-types.md is strictly optional
       allReady: hasFormatMd && hasAgentsMd,
     };
   }
@@ -365,12 +360,11 @@ export class VaultService {
   }
 
   /**
-   * Create study folders and core agent files (FORMAT.md, AGENTS.md), plus optional
-   * recommended extras (starter error-types.md and demo quiz). Never overwrites existing files.
+   * Create the shared agent folder and core files (FORMAT.md, AGENTS.md), plus an optional
+   * starter demo quiz. Never overwrites existing files.
    */
   async initializeAgentFiles(options?: {
     includeStarterQuiz?: boolean;
-    includeErrorTypes?: boolean;
   }): Promise<InitializeResult> {
     const paths = this.getStudyPaths();
     const mode = this.getSessionStorageMode();
@@ -402,13 +396,6 @@ export class VaultService {
       { path: paths.formatFile, content: FORMAT_MD_CONTENT },
       { path: paths.agentsFile, content: OBSIDIAN_AGENTS_MD_CONTENT },
     ];
-
-    if (options?.includeErrorTypes && paths.errorTypesFile === null) {
-      filesToSeed.push({
-        path: paths.recommendedErrorTypesFile,
-        content: STARTER_ERROR_TYPES_MD,
-      });
-    }
 
     if (options?.includeStarterQuiz) {
       filesToSeed.push({

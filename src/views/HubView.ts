@@ -203,21 +203,9 @@ export class HubView extends ItemView {
 
     // Agent file readiness chips (clickable when file exists!)
     const filesRow = setupPanel.createDiv({ cls: "mse-setup-files-row" });
-    const fileChecks: Array<{
-      label: string;
-      path: string;
-      exists: boolean;
-      optional?: boolean;
-    }> = [
+    const fileChecks: Array<{ label: string; path: string; exists: boolean }> = [
       { label: "FORMAT.md", path: status.paths.formatFile, exists: status.hasFormatMd },
       { label: "AGENTS.md", path: status.paths.agentsFile, exists: status.hasAgentsMd },
-      {
-        label:
-          status.paths.errorTypesFile?.split("/").pop() ?? "error-types.md (optional)",
-        path: status.paths.errorTypesFile ?? status.paths.recommendedErrorTypesFile,
-        exists: status.hasErrorTypes,
-        optional: true,
-      },
     ];
 
     for (const item of fileChecks) {
@@ -225,11 +213,7 @@ export class HubView extends ItemView {
         cls: item.exists ? "mse-file-chip is-ready" : "mse-file-chip is-missing",
         attr: {
           type: "button",
-          title: item.exists
-            ? `Open ${item.path}`
-            : item.optional
-              ? `Optional recommended file (${item.path})`
-              : `Will be created at ${item.path}`,
+          title: item.exists ? `Open ${item.path}` : `Will be created at ${item.path}`,
         },
       });
       chip.createSpan({ cls: "mse-file-chip-icon", text: item.exists ? "✓" : "○" });
@@ -244,19 +228,9 @@ export class HubView extends ItemView {
       }
     }
 
-    // Optional recommended extras + initialize / copy prompt buttons
+    // Optional starter quiz + initialize / copy prompt buttons
     const actionsRow = setupPanel.createDiv({ cls: "mse-setup-actions-row" });
     const optionsCol = actionsRow.createDiv({ cls: "mse-setup-options" });
-
-    const errorTypesLabel = optionsCol.createEl("label", { cls: "mse-chip-toggle" });
-    const errorTypesCheck = errorTypesLabel.createEl("input", { attr: { type: "checkbox" } });
-    errorTypesCheck.checked = !status.hasErrorTypes && !status.allReady;
-    errorTypesCheck.disabled = status.hasErrorTypes;
-    errorTypesLabel.createSpan({
-      text: status.hasErrorTypes
-        ? `Starter error-types catalog already exists (${status.paths.errorTypesFile?.split("/").pop()})`
-        : "Include starter error-types.md (recommended for tracking recurring mistakes)",
-    });
 
     const starterLabel = optionsCol.createEl("label", { cls: "mse-chip-toggle" });
     const starterCheck = starterLabel.createEl("input", { attr: { type: "checkbox" } });
@@ -267,14 +241,13 @@ export class HubView extends ItemView {
 
     const initBtn = btnRow.createEl("button", {
       text: status.allReady
-        ? "Create selected optional files"
-        : "Initialize recommended setup",
+        ? "Create missing files / demo quiz"
+        : "Initialize agent files",
       cls: status.allReady ? "" : "mod-cta",
     });
     initBtn.addEventListener("click", async () => {
       const result = await this.plugin.vaultService.initializeAgentFiles({
         includeStarterQuiz: starterCheck.checked,
-        includeErrorTypes: errorTypesCheck.checked,
       });
       if (result.created.length === 0) {
         new Notice("All selected folders and files already exist.");

@@ -3,7 +3,7 @@ import type MdStudyEnginePlugin from "./main";
 import type { SessionStorageMode } from "./templates/agentFiles";
 
 export interface MdStudyEngineSettings {
-  /** Vault-relative folder where shared FORMAT.md, AGENTS.md (and optional error-types.md / central data) live. */
+  /** Vault-relative folder where shared FORMAT.md and AGENTS.md (and optional central data) live. */
   studyFolder: string;
   /** Where to save sessions/ and expect reviews/: inside each quiz's module folder (default) or in the central study folder. */
   sessionStorageMode: SessionStorageMode;
@@ -59,7 +59,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Shared study folder")
       .setDesc(
-        `Vault-relative folder for shared agent files (FORMAT.md, AGENTS.md, optional error-types.md). Quizzes are always discovered anywhere in your vault.`,
+        "Vault-relative folder for shared agent files (FORMAT.md, AGENTS.md). Quizzes are always discovered anywhere in your vault.",
       )
       .addText((text) =>
         text

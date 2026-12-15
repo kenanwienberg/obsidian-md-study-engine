@@ -46,8 +46,6 @@ describe("resolveStudyLayout", () => {
     expect(paths.quizzesDir).toBe("md-study-engine/quizzes");
     expect(paths.sessionsDir).toBe("md-study-engine/sessions");
     expect(paths.reviewsDir).toBe("md-study-engine/reviews");
-    expect(paths.errorTypesFile).toBeNull();
-    expect(paths.recommendedErrorTypesFile).toBe("md-study-engine/error-types.md");
     expect(paths.formatFile).toBe("md-study-engine/FORMAT.md");
     expect(paths.agentsFile).toBe("md-study-engine/AGENTS.md");
     expect(paths.isLegacy).toBe(false);
@@ -58,7 +56,6 @@ describe("resolveStudyLayout", () => {
       "Lern-App/quizze",
       "Lern-App/sitzungen",
       "Lern-App/bewertungen",
-      "Lern-App/fehlertypen.md",
     ]);
     const paths = resolveStudyLayout("/Lern-App/", (p) => existing.has(p));
 
@@ -66,7 +63,6 @@ describe("resolveStudyLayout", () => {
     expect(paths.quizzesDir).toBe("Lern-App/quizze");
     expect(paths.sessionsDir).toBe("Lern-App/sitzungen");
     expect(paths.reviewsDir).toBe("Lern-App/bewertungen");
-    expect(paths.errorTypesFile).toBe("Lern-App/fehlertypen.md");
     expect(paths.formatFile).toBe("Lern-App/FORMAT.md");
   });
 
@@ -79,28 +75,22 @@ describe("resolveStudyLayout", () => {
 });
 
 describe("prompt builders", () => {
-  it("builds a grading prompt referencing error-types only when present", () => {
-    const pathsWithoutCatalog = resolveStudyLayout("md-study-engine", () => false);
-    const promptWithout = buildGradingPrompt(
-      "2026-12-16_1803_web-sec-01",
-      "md-study-engine/sessions/2026-12-16_1803_web-sec-01.md",
-      pathsWithoutCatalog,
+  it("builds a grading prompt referencing exact session, FORMAT.md, and resolved review paths", () => {
+    const paths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const prompt = buildGradingPrompt(
+      "2026-12-16_1803_hgb-01",
+      "01 - Studium/4. Semester/Wirtschaftsrecht/sessions/2026-12-16_1803_hgb-01.md",
+      paths,
+      "01 - Studium/4. Semester/Wirtschaftsrecht/reviews",
     );
-    expect(promptWithout).toContain("md-study-engine/sessions/2026-12-16_1803_web-sec-01.md");
-    expect(promptWithout).toContain("md-study-engine/FORMAT.md");
-    expect(promptWithout).toContain("md-study-engine/reviews/2026-12-16_1803_web-sec-01.md");
-    expect(promptWithout).not.toContain("error-types.md");
-
-    const pathsWithCatalog = resolveStudyLayout("Lern-App", (p) =>
-      new Set(["Lern-App/sitzungen", "Lern-App/bewertungen", "Lern-App/fehlertypen.md"]).has(p),
+    expect(prompt).toContain(
+      "01 - Studium/4. Semester/Wirtschaftsrecht/sessions/2026-12-16_1803_hgb-01.md",
     );
-    const promptWith = buildGradingPrompt(
-      "2026-12-16_1803_web-sec-01",
-      "Lern-App/sitzungen/2026-12-16_1803_web-sec-01.md",
-      pathsWithCatalog,
+    expect(prompt).toContain("01 - Studium/md-study-engine/FORMAT.md");
+    expect(prompt).toContain(
+      "01 - Studium/4. Semester/Wirtschaftsrecht/reviews/2026-12-16_1803_hgb-01.md",
     );
-    expect(promptWith).toContain("Lern-App/fehlertypen.md");
-    expect(promptWith).toContain("Lern-App/bewertungen/2026-12-16_1803_web-sec-01.md");
+    expect(prompt).not.toContain("error-types.md");
   });
 
   it("builds a fix prompt containing file path, format path, and formatted errors", () => {
