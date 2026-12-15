@@ -33,6 +33,9 @@ jobs:
             exit 1
           fi
 
+      - name: Check manifest and versions.json
+        run: npm run check:versions
+
       - name: Lint
         run: npm run lint
 

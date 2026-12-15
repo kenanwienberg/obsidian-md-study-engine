@@ -153,7 +153,7 @@ export async function renderNoteBanner(
       return;
     }
 
-    const sessionFile = await plugin.vaultService.findSessionById(review.sessionId);
+    const sessionFile = await plugin.vaultService.findSessionById(review.sessionId, file.path);
     if (isStale()) {
       return;
     }

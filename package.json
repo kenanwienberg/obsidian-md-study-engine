@@ -8,7 +8,9 @@
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "typecheck": "tsc -noEmit -skipLibCheck",
+    "typecheck:minapp": "tsc -p tsconfig.minapp.json -noEmit -skipLibCheck",
     "lint": "eslint .",
+    "check:versions": "node scripts/check-versions.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "version": "node version-bump.mjs && git add manifest.json versions.json"
@@ -33,6 +35,7 @@
     "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^17.15.0",
     "obsidian": "^1.8.0",
+    "obsidian-min-api": "npm:obsidian@^1.4.11",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   }

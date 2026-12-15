@@ -9,6 +9,7 @@ export default defineConfig([
       "main.js",
       "esbuild.config.mjs",
       "version-bump.mjs",
+      "scripts/**",
       "eslint.config.mjs",
     ],
   },

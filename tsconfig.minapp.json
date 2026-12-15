@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "obsidian": ["./node_modules/obsidian-min-api"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
