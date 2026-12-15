@@ -106,3 +106,23 @@ export function normalizePath(path: string): string {
   const cleaned = path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
   return cleaned === "" ? "/" : cleaned;
 }
+
+export class ItemView {
+  app: unknown;
+  leaf: unknown;
+  containerEl: HTMLElement;
+  contentEl: HTMLElement;
+  constructor(leaf: unknown) {
+    installObsidianDomHelpers();
+    this.leaf = leaf;
+    this.app = (leaf as { app?: unknown } | null)?.app ?? {};
+    this.containerEl = document.createElement("div");
+    this.contentEl = document.createElement("div");
+    this.containerEl.appendChild(this.contentEl);
+  }
+}
+
+/** No-op icon renderer; records the icon name for assertions. */
+export function setIcon(el: HTMLElement, icon: string): void {
+  el.setAttribute("data-icon", icon);
+}

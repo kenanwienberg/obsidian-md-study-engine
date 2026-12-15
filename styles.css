@@ -82,6 +82,12 @@
   margin-left: 4px;
 }
 
+.mse-hub-help-btn {
+  min-width: 30px;
+  justify-content: center;
+  font-weight: 600;
+}
+
 .mse-hub-guide-body {
   padding: 4px 16px 16px;
   border-top: 1px solid var(--background-modifier-border);
@@ -322,8 +328,10 @@
   height: auto;
 }
 
-/* Tactile buttons & click feedback on Study Hub */
-.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link) {
+/* Tactile buttons & click feedback on Study Hub.
+   :where() keeps this base rule at low specificity so .mod-cta and the
+   is-feedback-* states below can override it. */
+.mse-hub-root button:where(:not(.mse-file-chip):not(.mse-btn-link)) {
   cursor: pointer;
   user-select: none;
   border: 1px solid var(--background-modifier-border);
@@ -342,7 +350,7 @@
     color 120ms ease;
 }
 
-.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link):hover:not(:disabled) {
+.mse-hub-root button:where(:not(.mse-file-chip):not(.mse-btn-link)):hover:not(:disabled) {
   background-color: var(--interactive-hover);
   border-color: var(--background-modifier-border-hover);
   transform: translateY(-1px);
@@ -351,12 +359,12 @@
     0 3px 8px rgba(0, 0, 0, 0.1);
 }
 
-.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link):active:not(:disabled) {
+.mse-hub-root button:where(:not(.mse-file-chip):not(.mse-btn-link)):active:not(:disabled) {
   transform: translateY(1px) scale(0.975);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
-.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link):focus-visible {
+.mse-hub-root button:where(:not(.mse-file-chip):not(.mse-btn-link)):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
