@@ -58,6 +58,39 @@ export function resolveQuizSubject(quiz: Pick<Quiz, "path">): SubjectInfo {
   };
 }
 
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * First standalone number in a quiz title, e.g. 4 for "Wirtschaftsrecht – Fragen zur 4. Vorlesung"
+ * or 2 for "Wiederholungsfragen 2. und 3. Vorlesung". Digits glued to letters ("SS2024") are ignored.
+ */
+export function leadingTitleNumber(title: string): number | null {
+  const match = /(?:^|[^\p{L}\d])(\d+)/u.exec(title);
+  return match?.[1] ? Number.parseInt(match[1], 10) : null;
+}
+
+/**
+ * Display order for quizzes (Hub and mixed-exam picker): by module folder, then by the first
+ * number in the title (lecture order: 1., 2. und 3., 4., 5.), then naturally by title and path.
+ * Titles without a number come after numbered ones in the same folder.
+ */
+export function compareQuizDisplayOrder(
+  a: { readonly path: string; readonly title: string },
+  b: { readonly path: string; readonly title: string },
+): number {
+  const byFolder = naturalCollator.compare(
+    moduleFolderForQuizPath(a.path),
+    moduleFolderForQuizPath(b.path),
+  );
+  if (byFolder !== 0) return byFolder;
+  const na = leadingTitleNumber(a.title);
+  const nb = leadingTitleNumber(b.title);
+  if (na !== null && nb !== null && na !== nb) return na - nb;
+  if (na === null && nb !== null) return 1;
+  if (na !== null && nb === null) return -1;
+  return naturalCollator.compare(a.title, b.title) || naturalCollator.compare(a.path, b.path);
+}
+
 export interface SubjectGroup<T> {
   readonly key: string;
   /** Display name; disambiguated with the parent folder when two groups share a name. */
@@ -69,7 +102,7 @@ export interface SubjectGroup<T> {
 
 /**
  * Group items (anything that carries a quiz) by subject, groups sorted by name.
- * Items inside a group are sorted by quiz title with numeric collation ("2. Vorlesung" < "10. Vorlesung").
+ * Items inside a group follow `compareQuizDisplayOrder` (lecture number first).
  */
 export function groupBySubject<T>(
   items: readonly T[],
@@ -101,9 +134,14 @@ export function groupBySubject<T>(
     const duplicate = (nameCounts.get(g.info.name.toLowerCase()) ?? 0) > 1;
     const parent = parentDir(g.info.folder);
     const name = duplicate && parent ? `${g.info.name} (${lastSegment(parent)})` : g.info.name;
-    const sortedItems = [...g.items].sort((a, b) =>
-      collator.compare(getQuiz(a).title, getQuiz(b).title),
-    );
+    const sortedItems = [...g.items].sort((a, b) => {
+      const qa = getQuiz(a);
+      const qb = getQuiz(b);
+      return compareQuizDisplayOrder(
+        { path: qa.path ?? "", title: qa.title },
+        { path: qb.path ?? "", title: qb.title },
+      );
+    });
     return {
       key: g.info.key,
       name,

@@ -101,7 +101,7 @@ describe("CustomExamModal subject picker", () => {
     expect(root.querySelector(".mse-mixer-status")?.textContent).toContain("Saves session to:");
   });
 
-  it("shows only question counts in the list and offers 20/40 pt presets", () => {
+  it("shows only question counts in the list and offers 10/20/40 pt presets", () => {
     const { root } = openModal();
     const counts = Array.from(root.querySelectorAll(".mse-mixer-quiz-row .mse-muted")).map(
       (e) => e.textContent,
@@ -112,6 +112,7 @@ describe("CustomExamModal subject picker", () => {
     );
     expect(summaries).toEqual(["1 q", "3 q"]);
     const labels = Array.from(root.querySelectorAll("button")).map((b) => b.textContent);
+    expect(labels).toContain("10 pts");
     expect(labels).toContain("20 pts");
     expect(labels).toContain("40 pts");
     expect(labels.some((l) => l?.includes("120"))).toBe(false);

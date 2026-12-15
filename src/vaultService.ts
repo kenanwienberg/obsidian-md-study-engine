@@ -9,6 +9,7 @@ import {
   type SessionScoreSummary,
   allocateSessionId,
   checkQuizzesUniqueness,
+  compareQuizDisplayOrder,
   computeSessionScore,
   createSessionFromQuiz,
   detectDocumentType,
@@ -87,7 +88,9 @@ export class VaultService {
   }
 
   getStudyPaths(): StudyPaths {
-    return resolveStudyLayout(this.getStudyFolder(), (vaultPath) => this.vaultPathExists(vaultPath));
+    return resolveStudyLayout(this.getStudyFolder(), (vaultPath) =>
+      this.vaultPathExists(vaultPath),
+    );
   }
 
   getSessionDirsForQuiz(quizFilePath: string): SessionTargetDirs {
@@ -127,7 +130,9 @@ export class VaultService {
   /** Detect whether another folder in the vault already holds FORMAT.md / AGENTS.md or a central study layout. */
   detectSuggestedStudyFolder(): string | null {
     const allLoaded = this.app.vault.getAllLoadedFiles();
-    const folderPaths = allLoaded.filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
+    const folderPaths = allLoaded
+      .filter((f): f is TFolder => f instanceof TFolder)
+      .map((f) => f.path);
     const filePaths = allLoaded.filter((f): f is TFile => f instanceof TFile).map((f) => f.path);
     return detectExistingStudyFolder(folderPaths, this.getStudyFolder(), filePaths);
   }
@@ -219,7 +224,12 @@ export class VaultService {
       }
     }
 
-    entries.sort((a, b) => a.file.path.localeCompare(b.file.path));
+    entries.sort((a, b) =>
+      compareQuizDisplayOrder(
+        { path: a.file.path, title: a.quiz?.title ?? a.file.basename },
+        { path: b.file.path, title: b.quiz?.title ?? b.file.basename },
+      ),
+    );
     return entries;
   }
 
@@ -539,7 +549,8 @@ export class VaultService {
     sessionsDirOverride?: string,
   ): Promise<{ session: Session; file: TFile }> {
     const sessionsDir =
-      sessionsDirOverride ?? this.getSessionDirsForQuiz(quizFilePath ?? quiz.path ?? "").sessionsDir;
+      sessionsDirOverride ??
+      this.getSessionDirsForQuiz(quizFilePath ?? quiz.path ?? "").sessionsDir;
     await this.ensureFolder(sessionsDir);
 
     const now = new Date();
@@ -553,8 +564,9 @@ export class VaultService {
       baseId,
       (id) =>
         takenIds.has(id) ||
-        this.app.vault.getAbstractFileByPath(normalizePath(joinVaultPath(sessionsDir, `${id}.md`))) !==
-          null,
+        this.app.vault.getAbstractFileByPath(
+          normalizePath(joinVaultPath(sessionsDir, `${id}.md`)),
+        ) !== null,
     );
 
     const session = createSessionFromQuiz(quiz, sessionId, startedAt, "exam", this.pluginVersion);

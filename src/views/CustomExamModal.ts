@@ -183,7 +183,7 @@ export class CustomExamModal extends Modal {
     targetHead.createEl("strong", { text: "Exam size & timing (1 pt = 1 min)" });
 
     const presetsRow = targetHead.createDiv({ cls: "mse-btn-row" });
-    for (const presetPts of [20, 40]) {
+    for (const presetPts of [10, 20, 40]) {
       const presetBtn = presetsRow.createEl("button", {
         text: `${presetPts} pts`,
         cls: "mse-btn-sm",
@@ -349,7 +349,9 @@ export class CustomExamModal extends Modal {
   private renderSubjectGroup(parent: HTMLElement, group: SubjectGroup<ValidQuizEntry>): void {
     const groupEl = parent.createDiv({ cls: "mse-mixer-folder-group" });
     const subjectLabel = groupEl.createEl("label", { cls: "mse-mixer-folder-row" });
-    const subjectInput = subjectLabel.createEl("input", { attr: { type: "checkbox" } });
+    const subjectInput = subjectLabel
+      .createSpan({ cls: "mse-mixer-check" })
+      .createEl("input", { attr: { type: "checkbox" } });
     subjectInput.checked = false;
     const nameWrap = subjectLabel.createDiv({ cls: "mse-mixer-subject-text" });
     const folderHint = group.folder || "Vault root";
@@ -359,7 +361,9 @@ export class CustomExamModal extends Modal {
       attr: { title: folderHint },
     });
     nameWrap.createDiv({ cls: "mse-mixer-subject-path", text: folderHint });
-    const summaryEl = subjectLabel.createSpan({ cls: "mse-muted mse-mixer-subject-summary" });
+    const summaryEl = subjectLabel.createSpan({
+      cls: "mse-muted mse-mixer-count mse-mixer-subject-summary",
+    });
 
     subjectInput.addEventListener("change", () => {
       this.subjectSelection.setSubject(group.key, subjectInput.checked);
@@ -371,10 +375,15 @@ export class CustomExamModal extends Modal {
 
     for (const item of group.items) {
       const qLabel = itemsWrap.createEl("label", { cls: "mse-mixer-quiz-row" });
-      const qInput = qLabel.createEl("input", { attr: { type: "checkbox" } });
+      const qInput = qLabel
+        .createSpan({ cls: "mse-mixer-check" })
+        .createEl("input", { attr: { type: "checkbox" } });
       qInput.checked = false;
-      qLabel.createSpan({ text: item.quiz.title });
-      qLabel.createSpan({ cls: "mse-muted", text: `${item.quiz.questions.length} q` });
+      qLabel.createSpan({ cls: "mse-mixer-quiz-title", text: item.quiz.title });
+      qLabel.createSpan({
+        cls: "mse-muted mse-mixer-count",
+        text: `${item.quiz.questions.length} q`,
+      });
 
       this.quizCheckboxes.set(item.quiz.quizId, qInput);
       qInput.addEventListener("change", () => {
