@@ -1,0 +1,62 @@
+name: Refresh pre-release descriptions
+
+# Rewrites the description of existing pre-releases with scripts/release-notes.mjs.
+# Runs when the description format changes on main, or by hand from the Actions tab.
+# Only pre-releases are touched; stable releases such as 0.2.5 are never edited.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/release-notes.mjs"
+      - "scripts/release-notes-lib.mjs"
+      - ".github/workflows/release-notes.yml"
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: "Pre-release tags to refresh, space separated (empty = all pre-releases)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Rewrite pre-release descriptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAGS: ${{ inputs.tags }}
+        run: |
+          RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and (.draft | not)) | "\(.id) \(.tag_name)"')
+          echo "$RELEASES" | while read -r ID TAG; do
+            [ -z "$ID" ] && continue
+            if [ -n "${REQUESTED_TAGS}" ] && ! [[ " ${REQUESTED_TAGS} " == *" ${TAG} "* ]]; then
+              continue
+            fi
+            # Belt and braces: only tags with a pre-release suffix, never a stable version.
+            if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+-.+$ ]]; then
+              echo "Skipping ${TAG}: not a pre-release version."
+              continue
+            fi
+            node scripts/release-notes.mjs --tag "$TAG" --sha "$TAG" --out "${RUNNER_TEMP}/notes.md"
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${ID}" -F "body=@${RUNNER_TEMP}/notes.md" --silent
+            echo "Updated ${TAG}"
+          done

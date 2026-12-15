@@ -57,6 +57,7 @@ npm run build
 
 - **Stable:** bump with `npm version <x.y.z>`, then push the tag (or run the workflow below with the same version).
 - **Automatic beta:** every push or merge to `main` publishes the next pre-release for BRAT, e.g. `0.2.6-beta.5` (next patch after `manifest.json`, next free beta number). Changes that only touch Markdown files or `LICENSE` are skipped. Auto betas are never marked as latest.
+- **Release descriptions** are written by `scripts/release-notes.mjs`: merged PRs since the previous tag with their summary, the matching CHANGELOG section and a diff link. *Actions → Refresh pre-release descriptions → Run workflow* rewrites existing pre-releases (stable releases are never edited).
 - **Manual pre-release:** on GitHub open *Actions → Release Obsidian plugin → Run workflow*, keep the branch on `main`, and enter a version newer than `manifest.json`, e.g. `0.2.6-beta.1`. It is published as a pre-release and never marked as latest.
 
 ## License
