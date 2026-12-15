@@ -490,7 +490,7 @@ export class HubView extends ItemView {
 
     const totalQuestions = quizzes.reduce((sum, q) => sum + (q.quiz?.questions.length ?? 0), 0);
     const leftTitle = quizzesHead.createDiv({ cls: "mse-hub-section-title-wrap" });
-    leftTitle.createEl("h2", { cls: "mse-hub-section-title", text: "Sets" });
+    leftTitle.createEl("h2", { cls: "mse-hub-section-title", text: "Subjects" });
     leftTitle.createSpan({
       cls: "mse-badge",
       text: `${quizzes.length} set${quizzes.length === 1 ? "" : "s"} · ${totalQuestions} questions`,
@@ -702,16 +702,55 @@ export class HubView extends ItemView {
 
       const validQuizzes = items.flatMap((entry) => (entry.quiz ? [entry.quiz] : []));
       const questionIds = validQuizzes.flatMap((quiz) => quiz.questions.map((x) => x.questionId));
+      const coverage = computeCoverage(questionIds, this.practicedQuestionIds);
       const summaryParts = [
         `${items.length} set${items.length === 1 ? "" : "s"}`,
         `${questionIds.length} q`,
-        formatCoverage(computeCoverage(questionIds, this.practicedQuestionIds)),
+        formatCoverage(coverage),
       ];
       const brokenCount = items.length - validQuizzes.length;
       if (brokenCount > 0) {
         summaryParts.push(`${brokenCount} with errors`);
       }
       summary.createSpan({ cls: "mse-muted mse-hub-folder-stats", text: summaryParts.join(" · ") });
+
+      // Practice straight from the subject: opens the mixer with this subject preselected.
+      const subjectActions = summary.createDiv({ cls: "mse-btn-row mse-hub-folder-actions" });
+      const addSubjectAction = (
+        text: string,
+        title: string,
+        preset: { onlyUnpracticed?: boolean },
+        disabled = false,
+      ): void => {
+        const btn = subjectActions.createEl("button", {
+          text,
+          cls: "mse-btn-sm",
+          attr: { type: "button", title },
+        });
+        btn.disabled = disabled;
+        btn.addEventListener("click", (evt) => {
+          // Buttons live inside <summary>: don't toggle the group.
+          evt.preventDefault();
+          evt.stopPropagation();
+          void this.plugin.openCustomExamMixer({ subjectKey: group.key, ...preset });
+        });
+      };
+      if (validQuizzes.length > 0) {
+        const allPracticed = coverage.total > 0 && coverage.practiced === coverage.total;
+        addSubjectAction(
+          "Not practiced yet",
+          allPracticed
+            ? "You have answered every question of this subject at least once"
+            : `Mixed exam from the ${coverage.total - coverage.practiced} questions you haven't answered yet`,
+          { onlyUnpracticed: true },
+          allPracticed,
+        );
+        addSubjectAction(
+          "Mixed exam",
+          `Mixed exam across all sets of ${group.name}`,
+          {},
+        );
+      }
 
       const cardsWrap = groupWrap.createDiv({ cls: "mse-hub-cards" });
       for (const entry of items) {
