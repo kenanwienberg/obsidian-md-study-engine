@@ -259,6 +259,10 @@
   border-left: 3px solid var(--text-warning, var(--color-orange));
 }
 
+.mse-hub-card-reviewed {
+  border-left: 3px solid var(--text-success, var(--color-green));
+}
+
 .mse-hub-card-error {
   border-left: 3px solid var(--text-error, var(--color-red));
 }
@@ -1001,6 +1005,93 @@
 .mse-ref-line,
 .mse-report-note {
   margin-top: 10px;
+}
+
+/* Lightweight Review View */
+.mse-review-action-bar {
+  margin-bottom: 16px;
+}
+
+.mse-notice-ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mse-review-panel {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l, 10px);
+  background-color: var(--background-secondary);
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.mse-review-recs {
+  border-left: 3px solid var(--interactive-accent);
+}
+
+.mse-review-panel-head {
+  margin-bottom: 8px;
+}
+
+.mse-review-panel-title {
+  margin: 0 0 8px;
+  font-size: 1.05em;
+  font-weight: 650;
+}
+
+.mse-rec-ol {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mse-rec-li {
+  line-height: 1.5;
+}
+
+.mse-rec-text > p {
+  margin: 0;
+}
+
+.mse-rec-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.mse-feedback-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--interactive-accent);
+  background-color: var(--background-primary);
+}
+
+.mse-feedback-head {
+  margin-bottom: 6px;
+}
+
+.mse-et-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.mse-et-chip {
+  font-size: var(--font-ui-smaller);
+  padding: 2px 7px;
+  border-radius: var(--radius-s);
+  background-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.14);
+  color: var(--text-warning, var(--color-orange));
+  border: 1px solid rgba(var(--color-orange-rgb, 245, 158, 11), 0.35);
 }
 
 /* Modals & Pickers */

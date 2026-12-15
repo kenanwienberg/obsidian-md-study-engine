@@ -1,5 +1,12 @@
 import { type MarkdownView, Notice, type TFile } from "obsidian";
-import { type FormatError, type Quiz, type Session, formatNumber } from "../formats";
+import {
+  type FormatError,
+  type Quiz,
+  type Review,
+  type Session,
+  computeSessionScore,
+  formatNumber,
+} from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildFixQuizPrompt } from "../templates/agentFiles";
 import { ValidationModal } from "./ValidationModal";
@@ -64,7 +71,7 @@ export async function renderNoteBanner(
     bannerTokens.get(view) !== token || view.file?.path !== file.path;
 
   const docType = plugin.vaultService.getCachedDocumentType(file);
-  if (docType !== "quiz" && docType !== "session") {
+  if (docType !== "quiz" && docType !== "session" && docType !== "review") {
     clearNoteChrome(view);
     return;
   }
@@ -130,6 +137,31 @@ export async function renderNoteBanner(
     return;
   }
 
+  if (docType === "review") {
+    clearNoteCover(view);
+    if (!plugin.settings.showNoteBanner) {
+      clearNoteBanner(view);
+      return;
+    }
+
+    const { review } = await plugin.vaultService.loadReviewFile(file);
+    if (isStale()) {
+      return;
+    }
+    if (!review) {
+      clearNoteBanner(view);
+      return;
+    }
+
+    const sessionFile = await plugin.vaultService.findSessionById(review.sessionId);
+    if (isStale()) {
+      return;
+    }
+
+    renderReviewNoteBanner(plugin, view, review, sessionFile);
+    return;
+  }
+
   // docType === "session"
   const cachedFm = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   const rawStatus = typeof cachedFm?.["status"] === "string" ? cachedFm["status"].trim() : "";
@@ -163,7 +195,15 @@ export async function renderNoteBanner(
     return;
   }
 
-  renderRawSessionBanner(plugin, view, file, session, coverEnabled);
+  const reviewLookup =
+    session.status === "submitted"
+      ? await plugin.vaultService.findReviewForSession(session, file.path)
+      : null;
+  if (isStale()) {
+    return;
+  }
+
+  renderRawSessionBanner(plugin, view, file, session, coverEnabled, reviewLookup?.review ?? null);
 }
 
 // -----------------------------------------------------------------------------
@@ -507,12 +547,45 @@ function renderRawQuizBanner(
   view.contentEl.prepend(banner);
 }
 
+function renderReviewNoteBanner(
+  plugin: MdStudyEnginePlugin,
+  view: MarkdownView,
+  review: Review,
+  sessionFile: TFile | null,
+): void {
+  const banner = createDiv({ cls: BANNER_CLASS });
+  const left = banner.createDiv({ cls: "mse-note-banner-info" });
+  left.createSpan({ cls: "mse-badge mse-badge-ok", text: "AI Review" });
+  left.createSpan({
+    cls: "mse-note-banner-title",
+    text: `${review.reviewedBy ?? "AI Agent"} · ${review.date}`,
+  });
+  left.createEl("code", { cls: "mse-muted", text: review.sessionId });
+
+  const actions = banner.createDiv({ cls: "mse-btn-row" });
+  if (sessionFile) {
+    const openBtn = actions.createEl("button", {
+      text: "Open Results & Review view",
+      cls: "mod-cta mse-btn-sm",
+    });
+    openBtn.addEventListener("click", () => {
+      void plugin.openSessionFileInExamView(sessionFile);
+    });
+  } else {
+    actions.createSpan({ cls: "mse-muted", text: "Matching session file not found" });
+  }
+
+  clearNoteBanner(view);
+  view.contentEl.prepend(banner);
+}
+
 function renderRawSessionBanner(
   plugin: MdStudyEnginePlugin,
   view: MarkdownView,
   file: TFile,
   session: Session,
   coverEnabled: boolean,
+  review: Review | null,
 ): void {
   const banner = createDiv({ cls: BANNER_CLASS });
   const left = banner.createDiv({ cls: "mse-note-banner-info" });
@@ -550,13 +623,22 @@ function renderRawSessionBanner(
       void plugin.openSessionFileInExamView(file);
     });
   } else {
-    left.createSpan({ cls: "mse-badge mse-badge-ok", text: "Submitted session" });
+    if (review) {
+      const score = computeSessionScore(session, review);
+      const pctStr = score.percent !== null ? ` (${score.percent}%)` : "";
+      left.createSpan({
+        cls: "mse-badge mse-badge-ok",
+        text: `Reviewed · ${formatNumber(score.earnedPoints)} / ${formatNumber(score.maxPoints)} pts${pctStr}`,
+      });
+    } else {
+      left.createSpan({ cls: "mse-badge mse-badge-ok", text: "Submitted session" });
+    }
     left.createSpan({ cls: "mse-note-banner-title", text: session.quizTitle });
 
     const actions = banner.createDiv({ cls: "mse-btn-row" });
     const viewBtn = actions.createEl("button", {
-      text: "Open results summary",
-      cls: "mse-btn-sm",
+      text: review ? "Open Results & Review" : "Open results summary",
+      cls: review ? "mod-cta mse-btn-sm" : "mse-btn-sm",
     });
     viewBtn.addEventListener("click", () => {
       void plugin.openSessionFileInExamView(file);
@@ -564,7 +646,7 @@ function renderRawSessionBanner(
 
     const copyBtn = actions.createEl("button", {
       text: "Copy agent grading prompt",
-      cls: "mod-cta mse-btn-sm",
+      cls: review ? "mse-btn-sm" : "mod-cta mse-btn-sm",
     });
     copyBtn.addEventListener("click", () => {
       void plugin.copyGradingPromptForSession(session.sessionId, file.path);

@@ -2,7 +2,11 @@ import { ItemView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
 import { formatNumber } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildFirstQuizPrompt } from "../templates/agentFiles";
-import type { QuizFileEntry, SessionFileEntry } from "../vaultService";
+import type {
+  QuizFileEntry,
+  SessionFileEntry,
+  SubmittedSessionSummaryEntry,
+} from "../vaultService";
 import { ValidationModal } from "./ValidationModal";
 
 export const VIEW_TYPE_HUB = "md-study-engine-hub-view";
@@ -41,9 +45,10 @@ export class HubView extends ItemView {
 
   async render(): Promise<void> {
     const token = ++this.renderToken;
-    const [quizzes, inProgress] = await Promise.all([
+    const [quizzes, inProgress, recentSubmitted] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
+      this.plugin.vaultService.discoverRecentSubmittedSessions(6),
     ]);
     if (token !== this.renderToken) {
       return;
@@ -309,6 +314,69 @@ export class HubView extends ItemView {
 
     this.quizListEl = quizzesSection.createDiv({ cls: "mse-hub-quiz-list" });
     this.renderQuizList();
+
+    // Section: Recent Submitted Results & Reviews
+    if (recentSubmitted.length > 0) {
+      this.renderRecentResultsSection(container, recentSubmitted);
+    }
+  }
+
+  private renderRecentResultsSection(
+    container: HTMLElement,
+    entries: readonly SubmittedSessionSummaryEntry[],
+  ): void {
+    const section = container.createDiv({ cls: "mse-hub-section" });
+    const head = section.createDiv({ cls: "mse-hub-section-head" });
+    const titleWrap = head.createDiv({ cls: "mse-hub-section-title-wrap" });
+    titleWrap.createEl("h2", { cls: "mse-hub-section-title", text: "Recent results & reviews" });
+    titleWrap.createSpan({ cls: "mse-badge", text: String(entries.length) });
+
+    const list = section.createDiv({ cls: "mse-hub-cards" });
+    for (const item of entries) {
+      const card = list.createDiv({ cls: "mse-hub-card" });
+      if (item.review) {
+        card.addClass("mse-hub-card-reviewed");
+      }
+
+      const info = card.createDiv({ cls: "mse-hub-card-info" });
+      info.createDiv({ cls: "mse-hub-card-title", text: item.session.quizTitle });
+
+      const metaRow = info.createDiv({ cls: "mse-hub-card-meta" });
+      const stamp = (item.session.submittedAt ?? item.session.startedAt)
+        .slice(0, 16)
+        .replace("T", " ");
+      metaRow.createSpan({ cls: "mse-muted", text: stamp });
+
+      if (item.review) {
+        const pctStr = item.score.percent !== null ? ` (${item.score.percent}%)` : "";
+        const badgeCls =
+          item.score.percent !== null && item.score.percent >= 75
+            ? "mse-badge mse-badge-ok"
+            : item.score.percent !== null && item.score.percent >= 50
+              ? "mse-badge mse-badge-accent"
+              : "mse-badge mse-badge-warn";
+        metaRow.createSpan({
+          cls: badgeCls,
+          text: `Reviewed · ${formatNumber(item.score.earnedPoints)} / ${formatNumber(item.score.maxPoints)} pts${pctStr}`,
+        });
+      } else if (item.score.openTotalCount === 0 && item.score.mcTotal > 0) {
+        metaRow.createSpan({
+          cls: "mse-badge mse-badge-ok",
+          text: `MC: ${item.score.mcCorrect} / ${item.score.mcTotal}`,
+        });
+      } else {
+        metaRow.createSpan({ cls: "mse-badge mse-badge-warn", text: "Awaiting AI review" });
+      }
+
+      const actions = card.createDiv({ cls: "mse-btn-row" });
+      const openBtn = actions.createEl("button", {
+        text: item.review ? "View review" : "View results",
+        cls: "mse-btn-sm",
+      });
+      openBtn.addEventListener("click", () => {
+        void this.plugin.openSessionFileInExamView(item.file);
+      });
+    }
   }
 
   private renderInProgressSection(

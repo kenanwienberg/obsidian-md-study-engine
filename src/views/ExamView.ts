@@ -9,15 +9,20 @@ import {
 } from "obsidian";
 import {
   type Answer,
+  type FormatError,
   MC_LETTERS,
   type Question,
   type Quiz,
   type ReportedQuestion,
+  type Review,
   type Session,
+  computeSessionScore,
   deterministicShuffleOrder,
   extractMcPromptAndOptions,
+  formatErrorToString,
   formatLocalIsoTimestamp,
   formatNumber,
+  formatReviewNotice,
   gradeMcAnswers,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
@@ -72,11 +77,15 @@ export class ExamView extends ItemView {
   private quizPath: string | null = null;
   private sessionFile: TFile | null = null;
   private quizFile: TFile | null = null;
+  private reviewFile: TFile | null = null;
   private session: Session | null = null;
   private quiz: Quiz | null = null;
+  private review: Review | null = null;
+  private reviewParseErrors: readonly FormatError[] = [];
 
   private renderComponent: Component | null = null;
   private renderToken = 0;
+  private reviewRefreshTimerId: number | null = null;
 
   private activeQuestionIndex = 0;
   private questionContexts: QuestionDisplayContext[] = [];
@@ -140,12 +149,79 @@ export class ExamView extends ItemView {
     this.registerDomEvent(activeDocument, "keydown", (evt: KeyboardEvent) => {
       this.handleKeydown(evt);
     });
+
+    const onVaultChange = (file: unknown): void => {
+      if (!(file instanceof TFile) || file.extension !== "md") {
+        return;
+      }
+      if (!this.session || this.session.status !== "submitted") {
+        return;
+      }
+      if (
+        file.basename === this.session.sessionId ||
+        file.path === this.reviewFile?.path ||
+        this.plugin.vaultService.getCachedDocumentType(file) === "review"
+      ) {
+        this.scheduleReviewRefresh();
+      }
+    };
+
+    this.registerEvent(this.app.vault.on("create", onVaultChange));
+    this.registerEvent(this.app.vault.on("modify", onVaultChange));
+    this.registerEvent(this.app.vault.on("delete", onVaultChange));
+    this.registerEvent(this.app.vault.on("rename", (file) => onVaultChange(file)));
   }
 
   async onClose(): Promise<void> {
     this.stopTimer();
+    if (this.reviewRefreshTimerId !== null) {
+      window.clearTimeout(this.reviewRefreshTimerId);
+      this.reviewRefreshTimerId = null;
+    }
     await this.flushSave(false);
     this.resetRenderComponent();
+  }
+
+  private scheduleReviewRefresh(): void {
+    if (this.reviewRefreshTimerId !== null) {
+      window.clearTimeout(this.reviewRefreshTimerId);
+    }
+    this.reviewRefreshTimerId = window.setTimeout(() => {
+      this.reviewRefreshTimerId = null;
+      void this.refreshReviewAndRender();
+    }, 350);
+  }
+
+  private async refreshReviewAndRender(): Promise<void> {
+    if (!this.session || !this.sessionFile || this.session.status !== "submitted") {
+      return;
+    }
+    const prevKey = this.reviewFile
+      ? `${this.reviewFile.path}:${this.reviewFile.stat.mtime}`
+      : "none";
+    await this.loadMatchingReview(this.session, this.sessionFile.path);
+    const nextKey = this.reviewFile
+      ? `${this.reviewFile.path}:${this.reviewFile.stat.mtime}`
+      : "none";
+    if (prevKey !== nextKey || this.reviewParseErrors.length > 0) {
+      await this.renderCurrentMode();
+      this.plugin.refreshOpenHubViews();
+    }
+  }
+
+  private async loadMatchingReview(session: Session, sessionFilePath: string): Promise<void> {
+    this.reviewFile = null;
+    this.review = null;
+    this.reviewParseErrors = [];
+    if (session.status !== "submitted") {
+      return;
+    }
+    const lookup = await this.plugin.vaultService.findReviewForSession(session, sessionFilePath);
+    if (lookup) {
+      this.reviewFile = lookup.file;
+      this.review = lookup.review;
+      this.reviewParseErrors = lookup.errors;
+    }
   }
 
   /** Load a session file (and optional source quiz file) into this ExamView. */
@@ -160,8 +236,11 @@ export class ExamView extends ItemView {
     this.quizPath = quizPath;
     this.sessionFile = null;
     this.quizFile = null;
+    this.reviewFile = null;
     this.session = null;
     this.quiz = null;
+    this.review = null;
+    this.reviewParseErrors = [];
     this.activeQuestionIndex = 0;
 
     const abstractSession = this.app.vault.getAbstractFileByPath(sessionPath);
@@ -201,6 +280,10 @@ export class ExamView extends ItemView {
         this.quiz = found.quiz;
         this.quizPath = found.file.path;
       }
+    }
+
+    if (session.status === "submitted") {
+      await this.loadMatchingReview(session, abstractSession.path);
     }
 
     // Refresh tab title in Obsidian
@@ -923,13 +1006,9 @@ export class ExamView extends ItemView {
 
     const container = this.contentEl.createDiv({ cls: "mse-exam-container mse-summary-root" });
 
+    const review = this.review;
+    const score = computeSessionScore(session, review);
     const mcAnswers = session.answers.filter((a) => a.type === "mc");
-    const mcCorrect = mcAnswers.filter((a) => a.result === "correct").length;
-    const mcPointsEarned = mcAnswers
-      .filter((a) => a.result === "correct")
-      .reduce((sum, a) => sum + a.maxPoints, 0);
-    const mcPointsMax = mcAnswers.reduce((sum, a) => sum + a.maxPoints, 0);
-
     const freeAnswers = session.answers.filter((a) => a.type === "free");
     const cardAnswers = session.answers.filter((a) => a.type === "card");
     const needsAgentGrading = freeAnswers.length > 0 || cardAnswers.length > 0;
@@ -938,11 +1017,25 @@ export class ExamView extends ItemView {
     const header = container.createDiv({ cls: "mse-summary-header" });
     header.createEl("h1", { cls: "mse-summary-title", text: session.quizTitle });
 
-    if (!needsAgentGrading && mcAnswers.length > 0) {
-      const pct = Math.round((mcCorrect / mcAnswers.length) * 100);
+    if (review) {
+      const pctStr = score.percent !== null ? ` (${score.percent}%)` : "";
+      const badgeCls =
+        score.percent === null
+          ? "mse-badge mse-badge-accent mse-badge-lg"
+          : score.percent >= 75
+            ? "mse-badge mse-badge-ok mse-badge-lg"
+            : score.percent >= 50
+              ? "mse-badge mse-badge-accent mse-badge-lg"
+              : "mse-badge mse-badge-err mse-badge-lg";
+      const label = score.isFullyGraded
+        ? `Reviewed: ${formatNumber(score.earnedPoints)} / ${formatNumber(score.maxPoints)} pts${pctStr}`
+        : `Partially reviewed: ${formatNumber(score.earnedPoints)} / ${formatNumber(score.gradedMaxPoints)} graded pts`;
+      header.createSpan({ cls: badgeCls, text: label });
+    } else if (!needsAgentGrading && mcAnswers.length > 0) {
+      const pct = Math.round((score.mcCorrect / score.mcTotal) * 100);
       header.createSpan({
         cls: "mse-badge mse-badge-ok mse-badge-lg",
-        text: `MC Score: ${mcCorrect} / ${mcAnswers.length} (${pct}%)`,
+        text: `MC Score: ${score.mcCorrect} / ${score.mcTotal} (${pct}%)`,
       });
     } else {
       header.createSpan({
@@ -965,6 +1058,14 @@ export class ExamView extends ItemView {
       el.createEl("code", { text: this.sessionFile?.path ?? session.sessionId });
     });
 
+    if (review && this.reviewFile) {
+      addPropRow("Review", (el) => {
+        el.createEl("strong", { text: review.reviewedBy ?? "AI Agent" });
+        el.createSpan({ cls: "mse-muted", text: ` · ${review.date} · ` });
+        el.createEl("code", { text: this.reviewFile!.path });
+      });
+    }
+
     addPropRow("Submitted", (el) => {
       const stamp = (session.submittedAt ?? session.startedAt).slice(0, 16).replace("T", " ");
       el.createSpan({ text: stamp });
@@ -983,15 +1084,19 @@ export class ExamView extends ItemView {
     });
 
     if (mcAnswers.length > 0) {
+      const mcEarned = mcAnswers
+        .filter((a) => a.result === "correct")
+        .reduce((sum, a) => sum + a.maxPoints, 0);
+      const mcMax = mcAnswers.reduce((sum, a) => sum + a.maxPoints, 0);
       addPropRow("Multiple choice", (el) => {
         el.createEl("strong", {
-          text: `${mcCorrect} / ${mcAnswers.length} correct (${formatNumber(mcPointsEarned)} / ${formatNumber(mcPointsMax)} pts)`,
+          text: `${score.mcCorrect} / ${score.mcTotal} correct (${formatNumber(mcEarned)} / ${formatNumber(mcMax)} pts)`,
         });
         el.createSpan({ cls: "mse-muted", text: " · auto-graded" });
       });
     }
 
-    if (needsAgentGrading) {
+    if (needsAgentGrading && !review) {
       const parts: string[] = [];
       if (freeAnswers.length > 0) {
         parts.push(`${freeAnswers.length} free-text`);
@@ -1002,54 +1107,172 @@ export class ExamView extends ItemView {
       addPropRow("Awaiting AI grading", (el) => {
         el.createSpan({ text: parts.join(" · ") });
       });
+    } else if (review && score.openTotalCount > 0) {
+      addPropRow("Open answers", (el) => {
+        el.createSpan({
+          text: `${score.openGradedCount} / ${score.openTotalCount} graded by ${review.reviewedBy ?? "AI Agent"}`,
+        });
+      });
     }
 
-    // Prominent Agent Grading Handoff box
-    const handoff = container.createDiv({ cls: "mse-alert mse-alert-info mse-handoff-box" });
-    handoff.createEl("strong", {
-      text: needsAgentGrading
-        ? "Next step: Grade with your AI agent"
-        : "Session saved as Markdown",
-    });
-    handoff.createEl("p", {
-      text: needsAgentGrading
-        ? "Copy the ready-to-paste grading prompt below and send it to Claude Code, Cowork, Antigravity, Codex, or Cursor. It points your agent directly to this session file and FORMAT.md."
-        : "All multiple-choice questions are auto-graded. You can still send this session to your AI agent for mistake analysis or targeted follow-up drills.",
-    });
-
-    const handoffBtns = handoff.createDiv({ cls: "mse-btn-row" });
-
-    const copyPromptBtn = handoffBtns.createEl("button", {
-      text: "Copy agent grading prompt",
-      cls: "mod-cta",
-    });
-    copyPromptBtn.addEventListener("click", () => {
-      if (this.sessionFile) {
-        void this.plugin.copyGradingPromptForSession(session.sessionId, this.sessionFile.path);
+    // Review parse errors (e.g. broken frontmatter in reviews/<id>.md)
+    if (this.reviewParseErrors.length > 0 && this.reviewFile) {
+      const errBox = container.createDiv({ cls: "mse-alert mse-alert-err" });
+      errBox.createEl("strong", {
+        text: `Could not parse review file (${this.reviewFile.path}):`,
+      });
+      const ul = errBox.createEl("ul", { cls: "mse-notice-ul" });
+      for (const err of this.reviewParseErrors) {
+        ul.createEl("li", { text: formatErrorToString(err) });
       }
-    });
+    }
 
-    if (this.sessionFile) {
-      const openSessionBtn = handoffBtns.createEl("button", { text: "Open session note" });
-      openSessionBtn.addEventListener("click", () => {
+    // Fault-tolerant review notices (e.g. skipped entry with invalid points)
+    if (review && review.notices.length > 0) {
+      const warnBox = container.createDiv({ cls: "mse-alert mse-alert-warn" });
+      warnBox.createEl("strong", {
+        text: `Review notices (${review.notices.length}):`,
+      });
+      const ul = warnBox.createEl("ul", { cls: "mse-notice-ul" });
+      for (const notice of review.notices) {
+        ul.createEl("li", { text: formatReviewNotice(notice) });
+      }
+    }
+
+    // Action Bar / Agent Handoff Box
+    if (!review) {
+      const handoff = container.createDiv({ cls: "mse-alert mse-alert-info mse-handoff-box" });
+      handoff.createEl("strong", {
+        text: needsAgentGrading
+          ? "Next step: Grade with your AI agent"
+          : "Session saved as Markdown",
+      });
+      handoff.createEl("p", {
+        text: needsAgentGrading
+          ? "Copy the ready-to-paste grading prompt below and send it to Claude Code, Cowork, Antigravity, Codex, or Cursor. This view updates automatically as soon as your agent writes the review file."
+          : "All multiple-choice questions are auto-graded. You can still send this session to your AI agent for mistake analysis or targeted follow-up drills.",
+      });
+
+      const handoffBtns = handoff.createDiv({ cls: "mse-btn-row" });
+
+      const copyPromptBtn = handoffBtns.createEl("button", {
+        text: "Copy agent grading prompt",
+        cls: "mod-cta",
+      });
+      copyPromptBtn.addEventListener("click", () => {
         if (this.sessionFile) {
-          const leaf = this.app.workspace.getLeaf("tab");
-          void leaf.openFile(this.sessionFile);
+          void this.plugin.copyGradingPromptForSession(session.sessionId, this.sessionFile.path);
         }
       });
-    }
 
-    if (this.quizFile) {
-      const retakeBtn = handoffBtns.createEl("button", { text: "Start new attempt" });
-      retakeBtn.addEventListener("click", () => {
-        if (this.quizFile) {
-          void this.plugin.startNewExamFromQuizFile(this.quizFile);
+      if (this.sessionFile) {
+        const openSessionBtn = handoffBtns.createEl("button", { text: "Open session note" });
+        openSessionBtn.addEventListener("click", () => {
+          if (this.sessionFile) {
+            const leaf = this.app.workspace.getLeaf("tab");
+            void leaf.openFile(this.sessionFile);
+          }
+        });
+      }
+
+      if (this.quizFile) {
+        const retakeBtn = handoffBtns.createEl("button", { text: "Start new attempt" });
+        retakeBtn.addEventListener("click", () => {
+          if (this.quizFile) {
+            void this.plugin.startNewExamFromQuizFile(this.quizFile);
+          }
+        });
+      }
+    } else {
+      const actionBar = container.createDiv({ cls: "mse-review-action-bar mse-btn-row" });
+      if (this.reviewFile) {
+        const openReviewBtn = actionBar.createEl("button", {
+          text: "Open review note",
+          cls: "mod-cta mse-btn-sm",
+        });
+        openReviewBtn.addEventListener("click", () => {
+          if (this.reviewFile) {
+            const leaf = this.app.workspace.getLeaf("tab");
+            void leaf.openFile(this.reviewFile);
+          }
+        });
+      }
+      if (this.sessionFile) {
+        const openSessionBtn = actionBar.createEl("button", {
+          text: "Open session note",
+          cls: "mse-btn-sm",
+        });
+        openSessionBtn.addEventListener("click", () => {
+          if (this.sessionFile) {
+            const leaf = this.app.workspace.getLeaf("tab");
+            void leaf.openFile(this.sessionFile);
+          }
+        });
+      }
+      const copyPromptBtn = actionBar.createEl("button", {
+        text: "Copy grading prompt",
+        cls: "mse-btn-sm",
+      });
+      copyPromptBtn.addEventListener("click", () => {
+        if (this.sessionFile) {
+          void this.plugin.copyGradingPromptForSession(session.sessionId, this.sessionFile.path);
         }
       });
+      if (this.quizFile) {
+        const retakeBtn = actionBar.createEl("button", {
+          text: "Start new attempt",
+          cls: "mse-btn-sm",
+        });
+        retakeBtn.addEventListener("click", () => {
+          if (this.quizFile) {
+            void this.plugin.startNewExamFromQuizFile(this.quizFile);
+          }
+        });
+      }
     }
 
-    // Per-question breakdown with solutions, rubrics, and explanations revealed
     const sourcePath = this.getSourcePath();
+    const reviewSourcePath = this.reviewFile?.path ?? sourcePath;
+
+    // Overall Assessment & Recommendations from Review
+    if (review?.overallMd) {
+      const overallBox = container.createDiv({ cls: "mse-review-panel" });
+      const head = overallBox.createDiv({ cls: "mse-review-panel-head" });
+      head.createEl("h2", {
+        cls: "mse-review-panel-title",
+        text: `Overall assessment (${review.reviewedBy ?? "AI Agent"}, ${review.date})`,
+      });
+      const bodyEl = overallBox.createDiv({ cls: "mse-md-body markdown-rendered" });
+      await MarkdownRenderer.render(
+        this.app,
+        review.overallMd,
+        bodyEl,
+        reviewSourcePath,
+        renderComp,
+      );
+    }
+
+    if (review && review.recommendations.length > 0) {
+      const recBox = container.createDiv({ cls: "mse-review-panel mse-review-recs" });
+      recBox.createEl("h2", {
+        cls: "mse-review-panel-title",
+        text: "Recommended next steps",
+      });
+      const ol = recBox.createEl("ol", { cls: "mse-rec-ol" });
+      for (const rec of review.recommendations) {
+        const li = ol.createEl("li", { cls: "mse-rec-li" });
+        const textEl = li.createDiv({ cls: "mse-md-body mse-rec-text markdown-rendered" });
+        await MarkdownRenderer.render(this.app, rec.text, textEl, reviewSourcePath, renderComp);
+        if (rec.tags.length > 0) {
+          const tagsRow = li.createDiv({ cls: "mse-rec-tags" });
+          for (const tag of rec.tags) {
+            tagsRow.createSpan({ cls: "mse-tag", text: tag });
+          }
+        }
+      }
+    }
+
+    // Per-question breakdown with solutions, rubrics, explanations, and review feedback
     const reportMap = new Map(session.reported.map((r) => [r.questionId, r]));
 
     for (const ctx of this.questionContexts) {
@@ -1057,6 +1280,7 @@ export class ExamView extends ItemView {
         return;
       }
       const { answer } = ctx;
+      const reviewEntry = review?.entries[answer.answerId] ?? null;
       const card = container.createEl("section", { cls: "mse-question-card mse-summary-card" });
 
       const cardHeader = card.createDiv({ cls: "mse-question-header" });
@@ -1082,6 +1306,17 @@ export class ExamView extends ItemView {
         if (answer.guessed) {
           left.createSpan({ cls: "mse-badge mse-badge-warn", text: "Guessed" });
         }
+      } else if (reviewEntry && reviewEntry.points !== null) {
+        const ptsCls =
+          reviewEntry.points >= answer.maxPoints
+            ? "mse-badge mse-badge-ok"
+            : reviewEntry.points > 0
+              ? "mse-badge mse-badge-accent"
+              : "mse-badge mse-badge-err";
+        left.createSpan({
+          cls: ptsCls,
+          text: `${formatNumber(reviewEntry.points)} / ${formatNumber(answer.maxPoints)} pts`,
+        });
       } else {
         left.createSpan({
           cls: "mse-badge mse-badge-warn",
@@ -1132,6 +1367,33 @@ export class ExamView extends ItemView {
         } else {
           answerBox.addClass("mse-muted");
           answerBox.setText("(no answer)");
+        }
+      }
+
+      // AI Agent Review Feedback Box (points already in header; error-type badges + feedback here)
+      if (reviewEntry && (reviewEntry.errorTypes.length > 0 || reviewEntry.feedbackMd !== "")) {
+        const fbBox = card.createDiv({ cls: "mse-feedback-box" });
+        const fbHead = fbBox.createDiv({ cls: "mse-feedback-head" });
+        fbHead.createEl("strong", {
+          text: `Feedback from ${review?.reviewedBy ?? "AI Agent"}`,
+        });
+
+        if (reviewEntry.errorTypes.length > 0) {
+          const etRow = fbBox.createDiv({ cls: "mse-et-row" });
+          for (const slug of reviewEntry.errorTypes) {
+            etRow.createEl("code", { cls: "mse-et-chip", text: slug });
+          }
+        }
+
+        if (reviewEntry.feedbackMd) {
+          const fbBody = fbBox.createDiv({ cls: "mse-md-body markdown-rendered" });
+          await MarkdownRenderer.render(
+            this.app,
+            reviewEntry.feedbackMd,
+            fbBody,
+            reviewSourcePath,
+            renderComp,
+          );
         }
       }
 
@@ -1191,6 +1453,38 @@ export class ExamView extends ItemView {
           cls: "mse-muted mse-report-note",
           text: `Reported (${reported.reason ?? "note"}): ${reported.comment}`,
         });
+      }
+    }
+
+    // Optional AI Suggestions panel (Question Corrections / Suggested Error Types)
+    if (
+      review &&
+      (review.questionCorrections.length > 0 || review.newErrorTypes.length > 0)
+    ) {
+      const sugBox = container.createDiv({ cls: "mse-review-panel" });
+      sugBox.createEl("h2", {
+        cls: "mse-review-panel-title",
+        text: "Suggestions from your AI agent (read-only)",
+      });
+
+      if (review.questionCorrections.length > 0) {
+        sugBox.createEl("h4", { cls: "mse-sublabel", text: "Question corrections" });
+        const ul = sugBox.createEl("ul", { cls: "mse-notice-ul" });
+        for (const qc of review.questionCorrections) {
+          const li = ul.createEl("li");
+          li.createEl("code", { text: qc.questionId });
+          li.createSpan({ text: `: ${qc.note}` });
+        }
+      }
+
+      if (review.newErrorTypes.length > 0) {
+        sugBox.createEl("h4", { cls: "mse-sublabel", text: "Suggested error types" });
+        const ul = sugBox.createEl("ul", { cls: "mse-notice-ul" });
+        for (const net of review.newErrorTypes) {
+          const li = ul.createEl("li");
+          li.createEl("code", { text: net.slug });
+          li.createSpan({ text: `: ${net.description}` });
+        }
       }
     }
   }
