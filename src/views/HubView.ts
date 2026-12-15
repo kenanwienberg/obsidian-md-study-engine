@@ -115,10 +115,20 @@ export class HubView extends ItemView {
 
   async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
-    const [quizzes, inProgress, recentSubmitted, practiced] = await Promise.all([
+    const archivedResultIds = new Set(this.plugin.settings.archivedSessionIds);
+    const [quizzes, inProgress, recentSubmitted, archivedResults, practiced] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
-      this.plugin.vaultService.discoverRecentSubmittedSessions(6),
+      this.plugin.vaultService.discoverRecentSubmittedSessions(
+        6,
+        (session) => !archivedResultIds.has(session.sessionId),
+      ),
+      archivedResultIds.size > 0
+        ? this.plugin.vaultService.discoverRecentSubmittedSessions(
+            Number.POSITIVE_INFINITY,
+            (session) => archivedResultIds.has(session.sessionId),
+          )
+        : Promise.resolve([]),
       this.plugin.vaultService.collectPracticedQuestionIds(),
     ]);
     if (token !== this.renderToken) {
@@ -524,14 +534,15 @@ export class HubView extends ItemView {
     this.renderQuizList();
 
     // Section: Recent Submitted Results & Reviews
-    if (recentSubmitted.length > 0) {
-      this.renderRecentResultsSection(container, recentSubmitted);
+    if (recentSubmitted.length > 0 || archivedResults.length > 0) {
+      this.renderRecentResultsSection(container, recentSubmitted, archivedResults);
     }
   }
 
   private renderRecentResultsSection(
     container: HTMLElement,
     entries: readonly SubmittedSessionSummaryEntry[],
+    archivedEntries: readonly SubmittedSessionSummaryEntry[] = [],
   ): void {
     const section = container.createDiv({ cls: "mse-hub-section" });
     const head = section.createDiv({ cls: "mse-hub-section-head" });
@@ -541,51 +552,94 @@ export class HubView extends ItemView {
 
     const list = section.createDiv({ cls: "mse-hub-cards" });
     for (const item of entries) {
-      const card = list.createDiv({ cls: "mse-hub-card" });
-      if (item.review) {
-        card.addClass("mse-hub-card-reviewed");
-      }
+      this.renderResultCard(list, item, false);
+    }
 
-      const info = card.createDiv({ cls: "mse-hub-card-info" });
-      info.createDiv({ cls: "mse-hub-card-title", text: item.session.quizTitle });
-
-      const metaRow = info.createDiv({ cls: "mse-hub-card-meta" });
-      const stamp = (item.session.submittedAt ?? item.session.startedAt)
-        .slice(0, 16)
-        .replace("T", " ");
-      metaRow.createSpan({ cls: "mse-muted", text: stamp });
-
-      if (item.review) {
-        const pctStr = item.score.percent !== null ? ` (${item.score.percent}%)` : "";
-        const badgeCls =
-          item.score.percent !== null && item.score.percent >= 75
-            ? "mse-badge mse-badge-ok"
-            : item.score.percent !== null && item.score.percent >= 50
-              ? "mse-badge mse-badge-accent"
-              : "mse-badge mse-badge-warn";
-        metaRow.createSpan({
-          cls: badgeCls,
-          text: `Reviewed · ${formatNumber(item.score.earnedPoints)} / ${formatNumber(item.score.maxPoints)} pts${pctStr}`,
-        });
-      } else if (item.score.openTotalCount === 0 && item.score.mcTotal > 0) {
-        metaRow.createSpan({
-          cls: "mse-badge mse-badge-ok",
-          text: `MC: ${item.score.mcCorrect} / ${item.score.mcTotal}`,
-        });
-      } else {
-        metaRow.createSpan({ cls: "mse-badge mse-badge-warn", text: "Awaiting AI review" });
-      }
-
-      const actions = card.createDiv({ cls: "mse-btn-row" });
-      const openBtn = actions.createEl("button", {
-        text: item.review ? "View review" : "View results",
-        cls: "mse-btn-sm",
+    if (archivedEntries.length > 0) {
+      const archive = section.createEl("details", { cls: "mse-hub-archive" });
+      archive.createEl("summary", {
+        cls: "mse-hub-archive-summary mse-muted",
+        text: `Archived results (${archivedEntries.length})`,
       });
-      openBtn.addEventListener("click", () => {
-        void this.plugin.openSessionFileInExamView(item.file);
-      });
+      const archivedList = archive.createDiv({ cls: "mse-hub-cards" });
+      for (const item of archivedEntries) {
+        this.renderResultCard(archivedList, item, true);
+      }
     }
   }
+
+  private renderResultCard(
+    list: HTMLElement,
+    item: SubmittedSessionSummaryEntry,
+    archived: boolean,
+  ): void {
+    const card = list.createDiv({ cls: "mse-hub-card" });
+    if (item.review) {
+      card.addClass("mse-hub-card-reviewed");
+    }
+
+    const info = card.createDiv({ cls: "mse-hub-card-info" });
+    info.createDiv({ cls: "mse-hub-card-title", text: item.session.quizTitle });
+
+    const metaRow = info.createDiv({ cls: "mse-hub-card-meta" });
+    const stamp = (item.session.submittedAt ?? item.session.startedAt)
+      .slice(0, 16)
+      .replace("T", " ");
+    metaRow.createSpan({ cls: "mse-muted", text: stamp });
+
+    if (item.review) {
+      const pctStr = item.score.percent !== null ? ` (${item.score.percent}%)` : "";
+      metaRow.createSpan({
+        cls: scoreBadgeClass(item.score.percent),
+        text: `Reviewed · ${formatNumber(item.score.earnedPoints)} / ${formatNumber(item.score.maxPoints)} pts${pctStr}`,
+      });
+    } else if (item.score.openTotalCount === 0 && item.score.mcTotal > 0) {
+      const pct = Math.round((item.score.mcCorrect / item.score.mcTotal) * 100);
+      metaRow.createSpan({
+        cls: scoreBadgeClass(pct),
+        text: `MC: ${item.score.mcCorrect} / ${item.score.mcTotal} (${pct}%)`,
+      });
+    } else {
+      metaRow.createSpan({ cls: "mse-badge mse-badge-warn", text: "Awaiting AI review" });
+    }
+
+    const actions = card.createDiv({ cls: "mse-btn-row" });
+    const openBtn = actions.createEl("button", {
+      text: item.review ? "View review" : "View results",
+      cls: "mse-btn-sm",
+    });
+    openBtn.addEventListener("click", () => {
+      void this.plugin.openSessionFileInExamView(item.file);
+    });
+
+    const iconButton = (icon: string, title: string, onClick: () => void): void => {
+      const btn = actions.createEl("button", {
+        cls: "mse-btn-sm mse-hub-icon-btn",
+        attr: { type: "button", title, "aria-label": title },
+      });
+      setIcon(btn, icon);
+      btn.addEventListener("click", onClick);
+    };
+    // Archive is the default action: it only hides the card. Session and review notes stay,
+    // so your agent can still analyse mistakes and they keep counting for coverage/mistakes.
+    const archiveBtn = actions.createEl("button", {
+      text: archived ? "Restore" : "Archive",
+      cls: "mse-btn-sm",
+      attr: {
+        type: "button",
+        title: archived
+          ? "Restore to recent results"
+          : "Archive: hide from recent results. Files stay, so they still count as practiced and for repeating mistakes",
+      },
+    });
+    archiveBtn.addEventListener("click", () => {
+      void this.plugin.setResultArchived(item.session.sessionId, !archived);
+    });
+    iconButton("trash-2", "Delete result (asks first)", () => {
+      this.plugin.confirmDeleteResult(item);
+    });
+  }
+
 
   private renderInProgressSection(
     container: HTMLElement,
@@ -928,4 +982,11 @@ export class HubView extends ItemView {
       }
     }
   }
+}
+
+/** Badge colour for a score: green from 75 %, accent from 50 %, orange below (or unknown). */
+function scoreBadgeClass(percent: number | null): string {
+  if (percent !== null && percent >= 75) return "mse-badge mse-badge-ok";
+  if (percent !== null && percent >= 50) return "mse-badge mse-badge-accent";
+  return "mse-badge mse-badge-warn";
 }

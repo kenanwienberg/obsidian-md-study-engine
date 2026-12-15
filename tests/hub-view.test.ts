@@ -10,7 +10,11 @@ type HubOpts = {
   entries?: unknown[];
   practiced?: string[];
   archived?: string[];
+  results?: Array<{ session: { sessionId: string } } & Record<string, unknown>>;
+  archivedResults?: string[];
 };
+
+const resultCalls: unknown[] = [];
 
 const mixerCalls: unknown[] = [];
 
@@ -32,6 +36,13 @@ function makePlugin(opts: HubOpts) {
       studyFolder: "study",
       sessionStorageMode: "central",
       archivedSubjectFolders: [...(opts.archived ?? [])],
+      archivedSessionIds: [...(opts.archivedResults ?? [])],
+    },
+    setResultArchived: async (id: string, on: boolean) => {
+      resultCalls.push(["archive", id, on]);
+    },
+    confirmDeleteResult: (entry: { session: { sessionId: string } }) => {
+      resultCalls.push(["delete", entry.session.sessionId]);
     },
     saveSettings: async () => {},
     openCustomExamMixer: async (preset?: unknown) => {
@@ -40,7 +51,10 @@ function makePlugin(opts: HubOpts) {
     vaultService: {
       discoverAllQuizzes: async () => opts.entries ?? quizzes,
       discoverInProgressSessions: async () => [],
-      discoverRecentSubmittedSessions: async () => [],
+      discoverRecentSubmittedSessions: async (
+        limit: number,
+        include: (s: { sessionId: string }) => boolean = () => true,
+      ) => (opts.results ?? []).filter((r) => include(r.session)).slice(0, limit),
       collectPracticedQuestionIds: async () => new Set<string>(opts.practiced ?? []),
       detectSuggestedStudyFolder: () => null,
       getStudyPaths: () => paths,
@@ -266,5 +280,63 @@ describe("HubView sets list", () => {
     expect(groups(root)).toHaveLength(0);
     expect(root.textContent).toContain("All subjects are archived");
     expect(root.querySelector("details.mse-hub-archive summary")?.textContent).toBe("Archived (2)");
+  });
+});
+
+function result(sessionId: string, mcCorrect: number, mcTotal: number) {
+  return {
+    file: { path: `s/${sessionId}.md` },
+    session: {
+      sessionId,
+      quizTitle: `Custom Exam ${sessionId}`,
+      submittedAt: "2026-12-15T17:36:51+01:00",
+      startedAt: "2026-12-15T17:35:17+01:00",
+    },
+    reviewFile: null,
+    review: null,
+    score: { mcCorrect, mcTotal, openTotalCount: 0, percent: null },
+  };
+}
+
+describe("HubView recent results", () => {
+  const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 1 };
+  const cards = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLElement>(".mse-hub-section .mse-hub-card")).filter((c) =>
+      c.querySelector(".mse-hub-card-title")?.textContent?.startsWith("Custom Exam"),
+    );
+
+  it("colours MC-only scores by percentage (0/14 is not green)", async () => {
+    const { root } = await renderHub({ ...base, results: [result("a", 0, 14), result("b", 12, 14)] });
+    const badges = cards(root).map((c) => c.querySelector(".mse-badge")!);
+    expect(badges[0]!.textContent).toBe("MC: 0 / 14 (0%)");
+    expect(badges[0]!.classList.contains("mse-badge-warn")).toBe(true);
+    expect(badges[1]!.classList.contains("mse-badge-ok")).toBe(true);
+  });
+
+  it("archives, restores and deletes results via the plugin", async () => {
+    resultCalls.length = 0;
+    const { root } = await renderHub({
+      ...base,
+      results: [result("a", 1, 2), result("old", 2, 2)],
+      archivedResults: ["old"],
+    });
+    const all = cards(root);
+    expect(all).toHaveLength(2);
+    const archive = root.querySelector<HTMLDetailsElement>(".mse-hub-section details.mse-hub-archive")!;
+    expect(archive.querySelector("summary")?.textContent).toBe("Archived results (1)");
+    expect(archive.contains(all[1]!)).toBe(true);
+
+    const btn = (card: HTMLElement, title: string) =>
+      Array.from(card.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+        b.title.startsWith(title),
+      )!;
+    btn(all[0]!, "Archive").click();
+    btn(all[0]!, "Delete").click();
+    btn(all[1]!, "Restore").click();
+    expect(resultCalls).toEqual([
+      ["archive", "a", true],
+      ["delete", "a"],
+      ["archive", "old", false],
+    ]);
   });
 });

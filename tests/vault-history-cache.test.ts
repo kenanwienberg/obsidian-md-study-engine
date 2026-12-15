@@ -28,7 +28,14 @@ function makeVault(notes: Record<string, FakeNote>) {
       parent: { path: path.slice(0, path.lastIndexOf("/")) || "/" },
     });
   };
+  const trashed: string[] = [];
   const app = {
+    fileManager: {
+      trashFile: async (f: { path: string }) => {
+        trashed.push(f.path);
+        delete notes[f.path];
+      },
+    },
     vault: {
       getMarkdownFiles: () => Object.keys(notes).map((p) => fileFor(p)!),
       getAbstractFileByPath: (p: string) => fileFor(p),
@@ -49,7 +56,7 @@ function makeVault(notes: Record<string, FakeNote>) {
     },
   };
   const service = new VaultService(app as never, () => "", () => "central", "test");
-  return { service, reads, notes };
+  return { service, reads, notes, trashed };
 }
 
 function standardNotes(): Record<string, FakeNote> {
@@ -109,5 +116,22 @@ describe("VaultService history cache", () => {
     const [recent] = await service.discoverRecentSubmittedSessions(1);
     expect(recent?.reviewFile?.path).toBe("elsewhere/graded.md");
     expect(recent?.score.earnedPoints).toBe(2);
+  });
+
+  it("filters recent results (used to hide archived ones)", async () => {
+    const { service } = makeVault(standardNotes());
+    expect(await service.discoverRecentSubmittedSessions(6, (s) => s.sessionId !== SID)).toEqual(
+      [],
+    );
+    expect(await service.discoverRecentSubmittedSessions(6, (s) => s.sessionId === SID)).toHaveLength(1);
+  });
+
+  it("deletes a result together with its review; it no longer counts as practiced", async () => {
+    const { service, trashed } = makeVault(standardNotes());
+    const [entry] = await service.discoverRecentSubmittedSessions(1);
+    await service.trashSubmittedSession(entry!.file, entry!.reviewFile);
+    expect(trashed.sort()).toEqual([`reviews/${SID}.md`, `sessions/${SID}.md`]);
+    expect((await service.collectPracticedQuestionIds()).size).toBe(0);
+    expect(await service.discoverRecentSubmittedSessions(6)).toEqual([]);
   });
 });

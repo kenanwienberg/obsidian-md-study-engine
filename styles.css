@@ -308,14 +308,16 @@
   cursor: default;
 }
 
-.mse-hub-archive-btn {
+.mse-hub-archive-btn,
+.mse-hub-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
 }
 
-.mse-hub-archive-btn svg {
+.mse-hub-archive-btn svg,
+.mse-hub-icon-btn svg {
   width: 14px;
   height: 14px;
 }
