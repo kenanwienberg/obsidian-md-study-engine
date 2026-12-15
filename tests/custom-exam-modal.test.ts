@@ -94,6 +94,29 @@ describe("CustomExamModal subject picker", () => {
     expect(startBtn()?.disabled).toBe(true);
   });
 
+  it("fills the status bar and tag hint on open", () => {
+    const { root, badge } = openModal();
+    expect(badge()).toBe("0 matching questions · 0 pts available");
+    expect(root.querySelector(".mse-mixer-tags-wrap")?.textContent).toBe("Select a subject first.");
+    expect(root.querySelector(".mse-mixer-status")?.textContent).toContain("Saves session to:");
+  });
+
+  it("shows only question counts in the list and offers 20/40 pt presets", () => {
+    const { root } = openModal();
+    const counts = Array.from(root.querySelectorAll(".mse-mixer-quiz-row .mse-muted")).map(
+      (e) => e.textContent,
+    );
+    expect(counts).toEqual(["1 q", "2 q", "1 q"]);
+    const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
+      (e) => e.textContent,
+    );
+    expect(summaries).toEqual(["1 q", "3 q"]);
+    const labels = Array.from(root.querySelectorAll("button")).map((b) => b.textContent);
+    expect(labels).toContain("20 pts");
+    expect(labels).toContain("40 pts");
+    expect(labels.some((l) => l?.includes("120"))).toBe(false);
+  });
+
   it("shows the subject folder name instead of the full path", () => {
     const { root } = openModal();
     const names = Array.from(root.querySelectorAll(".mse-mixer-folder-name")).map(
@@ -127,7 +150,7 @@ describe("CustomExamModal subject picker", () => {
     const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
       (e) => e.textContent,
     );
-    expect(summaries[1]).toBe("1/2 quizzes · 5 pts");
+    expect(summaries[1]).toBe("2 of 3 q");
 
     const clearBtn = Array.from(root.querySelectorAll("button")).find(
       (b) => b.textContent === "Clear",

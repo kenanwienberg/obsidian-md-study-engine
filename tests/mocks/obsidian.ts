@@ -82,6 +82,9 @@ export class Modal {
     this.containerEl.append(this.titleEl, this.contentEl);
   }
   open(): void {
+    // Like the real Modal (shouldRestoreSelection), remember the text selection on open.
+    // This overwrites any subclass property called `selection`.
+    (this as unknown as { selection: unknown }).selection = document.getSelection();
     document.body.appendChild(this.containerEl);
     (this as unknown as { onOpen?: () => void }).onOpen?.();
   }
