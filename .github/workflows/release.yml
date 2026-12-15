@@ -2,6 +2,12 @@ name: Release Obsidian plugin
 
 on:
   push:
+    # Auto beta: every push/merge to main publishes the next pre-release
+    # (e.g. 0.2.6-beta.5) so BRAT picks it up. Docs-only changes are skipped.
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "LICENSE"
     tags:
       # Stable release, e.g. 0.2.6 (must equal manifest.json version)
       - "[0-9]+.[0-9]+.[0-9]+"
@@ -18,12 +24,18 @@ on:
 permissions:
   contents: write
 
+# Serialize releases so two quick merges never compute the same beta number.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
     env:
       # Tag push: the tag name. Manual run: the entered version.
-      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+      # Push to main: empty, the next beta is computed in "Resolve release version".
+      REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
 
     steps:
       - name: Checkout repository
@@ -37,6 +49,26 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Sets RELEASE_VERSION for all later steps. Releases created by this workflow
+      # use GITHUB_TOKEN, and tags created that way never trigger another workflow
+      # run, so an auto beta cannot cause a release loop.
+      - name: Resolve release version
+        run: |
+          if [ -n "${REQUESTED_VERSION}" ]; then
+            VERSION="${REQUESTED_VERSION}"
+          else
+            # Push to main: next patch after the stable manifest.json version
+            # (0.2.5 -> 0.2.6), then the next free beta number for it.
+            BASE=$(node -p "const v=require('./manifest.json').version.split('-')[0].split('.').map(Number); v[2]++; v.join('.')")
+            LAST=$(git ls-remote --tags --refs origin "refs/tags/${BASE}-beta.*" \
+              | sed -E 's#.*refs/tags/##' \
+              | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$' || true; } \
+              | sed -E 's/.*-beta\.//' | sort -n | tail -1)
+            VERSION="${BASE}-beta.$(( ${LAST:-0} + 1 ))"
+          fi
+          echo "Release version: ${VERSION}"
+          echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
 
       - name: Validate manual run
         if: github.event_name == 'workflow_dispatch'
