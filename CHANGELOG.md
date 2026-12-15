@@ -12,6 +12,7 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 ### Changed
 - Modal titles use `titleEl.setText()` instead of `Modal.setTitle()`, which is missing from the Obsidian 1.4.11 API typings and may not exist in Obsidian 1.5.1.
 - Release workflow also accepts pre-release tags such as `0.2.6-beta.1`: they are published as GitHub pre-releases (never marked latest) with the tag stamped into the released `manifest.json`, so BRAT can install them while `main` keeps the last stable version.
+- Release workflow can be started by hand from the Actions tab (**Run workflow** on `main`, enter a version such as `0.2.6-beta.1`); it refuses versions whose tag already exists.
 - CI checks that `manifest.json`, `package.json` and `versions.json` agree (`npm run check:versions`, also in the release workflow) and type-checks `src/` against the Obsidian 1.4.11 API typings (`npm run typecheck:minapp`).
 
 ## [0.2.5] - 2026-12-15
