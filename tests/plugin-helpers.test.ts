@@ -7,6 +7,8 @@ import {
   buildGradingPrompt,
   detectExistingStudyFolder,
   joinVaultPath,
+  resolveReviewsDirForSession,
+  resolveSessionDirsForQuiz,
   resolveStudyLayout,
 } from "../src/templates/agentFiles";
 
@@ -117,19 +119,88 @@ describe("prompt builders", () => {
     expect(joinVaultPath("/a/", "/b\\c/", "d.md")).toBe("a/b/c/d.md");
   });
 
-  it("builds a first-quiz agent prompt pointing to AGENTS.md, FORMAT.md, and quizzes dir", () => {
-    const paths = resolveStudyLayout("01 - Studium/Lern-App", (p) =>
-      new Set(["01 - Studium/Lern-App/quizze"]).has(p),
+  it("builds a first-quiz agent prompt for module mode and central mode", () => {
+    const paths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const modulePrompt = buildFirstQuizPrompt(paths, "module");
+    expect(modulePrompt).toContain("01 - Studium/md-study-engine/AGENTS.md");
+    expect(modulePrompt).toContain("01 - Studium/md-study-engine/FORMAT.md");
+    expect(modulePrompt).toContain("<subject-folder>/quizzes/<quiz-id>.md");
+
+    const centralPrompt = buildFirstQuizPrompt(paths, "central");
+    expect(centralPrompt).toContain("01 - Studium/md-study-engine/quizzes/<subject>/<quiz-id>.md");
+  });
+});
+
+describe("resolveSessionDirsForQuiz & resolveReviewsDirForSession", () => {
+  it("places sessions/ and reviews/ as siblings when quiz is inside <module>/quizzes/", () => {
+    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const dirs = resolveSessionDirsForQuiz(
+      "01 - Studium/4. Semester/Wirtschaftsrecht/quizzes/hgb-01.md",
+      studyPaths,
+      "module",
+      () => false,
     );
-    const prompt = buildFirstQuizPrompt(paths);
-    expect(prompt).toContain("01 - Studium/Lern-App/AGENTS.md");
-    expect(prompt).toContain("01 - Studium/Lern-App/FORMAT.md");
-    expect(prompt).toContain("01 - Studium/Lern-App/quizze/");
+    expect(dirs.sessionsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/sessions");
+    expect(dirs.reviewsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/reviews");
+  });
+
+  it("places sessions/ and reviews/ directly under folder when quiz has no quizzes/ subfolder", () => {
+    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const dirs = resolveSessionDirsForQuiz(
+      "01 - Studium/4. Semester/Wirtschaftsrecht/hgb-01.md",
+      studyPaths,
+      "module",
+      () => false,
+    );
+    expect(dirs.sessionsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/sessions");
+    expect(dirs.reviewsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/reviews");
+  });
+
+  it("uses central studyPaths in central mode", () => {
+    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const dirs = resolveSessionDirsForQuiz(
+      "01 - Studium/4. Semester/Wirtschaftsrecht/quizzes/hgb-01.md",
+      studyPaths,
+      "central",
+      () => false,
+    );
+    expect(dirs.sessionsDir).toBe("01 - Studium/md-study-engine/sessions");
+    expect(dirs.reviewsDir).toBe("01 - Studium/md-study-engine/reviews");
+  });
+
+  it("resolves matching module reviews/ directory from a session file path", () => {
+    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const reviewsDir = resolveReviewsDirForSession(
+      "01 - Studium/3. Semester/IT-Recht/sessions/2026-12-15_1323_dsgvo.md",
+      studyPaths,
+      "module",
+      () => false,
+    );
+    expect(reviewsDir).toBe("01 - Studium/3. Semester/IT-Recht/reviews");
   });
 });
 
 describe("detectExistingStudyFolder & starter demo quiz", () => {
-  it("detects a nested legacy German study folder when current folder differs", () => {
+  it("prioritizes folder containing FORMAT.md & AGENTS.md over individual module quizzes/ folders", () => {
+    const folders = [
+      "01 - Studium (DHBW)",
+      "01 - Studium (DHBW)/md-study-engine",
+      "01 - Studium (DHBW)/3. Semester/IT-Recht/quizzes",
+      "01 - Studium (DHBW)/3. Semester/IT-Recht/sessions",
+    ];
+    const files = [
+      "01 - Studium (DHBW)/md-study-engine/FORMAT.md",
+      "01 - Studium (DHBW)/md-study-engine/AGENTS.md",
+    ];
+    expect(detectExistingStudyFolder(folders, "md-study-engine", files)).toBe(
+      "01 - Studium (DHBW)/md-study-engine",
+    );
+    expect(
+      detectExistingStudyFolder(folders, "01 - Studium (DHBW)/md-study-engine", files),
+    ).toBeNull();
+  });
+
+  it("detects a nested legacy German central study folder when present", () => {
     const folders = [
       "01 - Studium (DHBW)",
       "01 - Studium (DHBW)/Lern-App",
@@ -141,8 +212,6 @@ describe("detectExistingStudyFolder & starter demo quiz", () => {
     expect(detectExistingStudyFolder(folders, "md-study-engine")).toBe(
       "01 - Studium (DHBW)/Lern-App",
     );
-    // Returns null once already configured to that folder
-    expect(detectExistingStudyFolder(folders, "01 - Studium (DHBW)/Lern-App")).toBeNull();
   });
 
   it("embeds a starter demo quiz that strictly passes parseQuiz()", () => {

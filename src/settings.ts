@@ -1,9 +1,12 @@
 import { type App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type MdStudyEnginePlugin from "./main";
+import type { SessionStorageMode } from "./templates/agentFiles";
 
 export interface MdStudyEngineSettings {
-  /** Vault-relative folder where sessions/, reviews/, FORMAT.md, and AGENTS.md live. */
+  /** Vault-relative folder where shared FORMAT.md, AGENTS.md (and optional error-types.md / central data) live. */
   studyFolder: string;
+  /** Where to save sessions/ and expect reviews/: inside each quiz's module folder (default) or in the central study folder. */
+  sessionStorageMode: SessionStorageMode;
   /** Cover raw quiz & in-progress session Markdown behind a spoiler-free start screen by default. */
   hideQuizSourceByDefault: boolean;
   /** Show a subtle top action banner when viewing raw quiz or session notes. */
@@ -18,6 +21,7 @@ export interface MdStudyEngineSettings {
 
 export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   studyFolder: "md-study-engine",
+  sessionStorageMode: "module",
   hideQuizSourceByDefault: true,
   showNoteBanner: true,
   autosaveDelayMs: 800,
@@ -53,9 +57,9 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
     const layout = this.plugin.vaultService.getStudyPaths();
 
     new Setting(containerEl)
-      .setName("Study folder")
+      .setName("Shared study folder")
       .setDesc(
-        `Vault-relative folder for exam sessions, reviews, and agent files (currently saving sessions to "${layout.sessionsDir}/"). Quizzes are discovered anywhere in your vault.`,
+        `Vault-relative folder for shared agent files (FORMAT.md, AGENTS.md, optional error-types.md). Quizzes are always discovered anywhere in your vault.`,
       )
       .addText((text) =>
         text
@@ -69,9 +73,27 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Session & review location")
+      .setDesc(
+        "Module folder (recommended) saves sessions/ and expects reviews/ right inside each subject's folder next to its quizzes, keeping subject-specific AI projects isolated. Central mode saves everything under the shared study folder.",
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption("module", "Module folder (next to quiz — recommended)")
+          .addOption("central", `Central study folder (${layout.sessionsDir}/)`)
+          .setValue(this.plugin.settings.sessionStorageMode)
+          .onChange(async (value) => {
+            this.plugin.settings.sessionStorageMode = value === "central" ? "central" : "module";
+            await this.plugin.saveSettings();
+            this.plugin.refreshOpenHubViews();
+            this.display();
+          }),
+      );
+
+    new Setting(containerEl)
       .setName("Initialize agent files")
       .setDesc(
-        "Creates quizzes/, sessions/, reviews/, FORMAT.md, and AGENTS.md inside your study folder. Never overwrites existing files and respects legacy German folder layouts (quizze/, sitzungen/, bewertungen/).",
+        "Creates FORMAT.md and AGENTS.md inside your shared study folder (never overwrites existing files).",
       )
       .addButton((btn) =>
         btn

@@ -4,9 +4,9 @@ An **agent-first**, local-first Markdown mock exam engine natively inside Obsidi
 
 ## How It Works (3-Step Loop)
 
-1. **Your AI Agent creates mock exams (`quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the embedded `AGENTS.md` and `FORMAT.md` so it generates quizzes directly from your lecture notes.
-2. **Take exams distraction-free in Obsidian (`sessions/*.md`):** Quiz notes open behind a **spoiler-free cover** so answer keys and solutions are never accidentally revealed. Launch into `ExamView` with MC shuffling, multi-select, free-text, own-words flashcards, timer, keyboard shortcuts, and vault autosave.
-3. **Your AI Agent grades & coaches (`reviews/*.md`):** Submitting auto-grades MC with a clear visual diff and gives you a **1-click grading prompt** pointing your agent to your session file and `FORMAT.md`.
+1. **Your AI Agent creates mock exams inside each subject folder (`<subject>/quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the neutral shared `md-study-engine/AGENTS.md` and `FORMAT.md` so each subject-specific AI project stays 100% isolated from other courses.
+2. **Take exams distraction-free in Obsidian (`<subject>/sessions/*.md`):** Quiz notes are discovered vault-wide and open behind a **spoiler-free cover** so answer keys and solutions are never accidentally revealed. Launch into `ExamView` with MC shuffling, multi-select, free-text, own-words flashcards, timer, keyboard shortcuts, and vault autosave.
+3. **Your AI Agent grades & coaches (`<subject>/reviews/*.md`):** Submitting auto-grades MC with a clear visual diff and gives you a **1-click grading prompt** pointing your agent to your session file and `FORMAT.md` (plus `error-types.md` if present).
 
 ## Features
 

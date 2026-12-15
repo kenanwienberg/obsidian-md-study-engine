@@ -5,6 +5,8 @@
 
 import { type FormatError, formatErrorToString } from "../formats";
 
+export type SessionStorageMode = "module" | "central";
+
 export interface StudyPaths {
   readonly studyFolder: string;
   readonly quizzesDir: string;
@@ -19,11 +21,99 @@ export interface StudyPaths {
   readonly isLegacy: boolean;
 }
 
+export interface SessionTargetDirs {
+  readonly sessionsDir: string;
+  readonly reviewsDir: string;
+}
+
 export function joinVaultPath(...parts: string[]): string {
   return parts
     .map((p) => p.replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""))
     .filter((p) => p.length > 0)
     .join("/");
+}
+
+function parentVaultDir(vaultPath: string): string {
+  const norm = joinVaultPath(vaultPath);
+  const idx = norm.lastIndexOf("/");
+  return idx === -1 ? "" : norm.slice(0, idx);
+}
+
+function lastPathSegment(vaultPath: string): string {
+  const norm = joinVaultPath(vaultPath);
+  const idx = norm.lastIndexOf("/");
+  return idx === -1 ? norm : norm.slice(idx + 1);
+}
+
+/**
+ * Resolve where sessions/ and reviews/ should live for a specific quiz note.
+ *
+ * - In `"module"` mode (default): places `sessions/` and `reviews/` inside the quiz's
+ *   subject/module folder. If the quiz sits inside a `quizzes/` (or `quizze/`) subfolder,
+ *   they become siblings (`<module>/sessions/`, `<module>/reviews/`); otherwise they sit
+ *   directly under the quiz's folder (`<folder>/sessions/`, `<folder>/reviews/`).
+ * - In `"central"` mode: uses the configured central `studyPaths.sessionsDir` / `reviewsDir`.
+ */
+export function resolveSessionDirsForQuiz(
+  quizFilePath: string,
+  studyPaths: StudyPaths,
+  mode: SessionStorageMode,
+  exists: (vaultPath: string) => boolean,
+): SessionTargetDirs {
+  if (mode === "central") {
+    return {
+      sessionsDir: studyPaths.sessionsDir,
+      reviewsDir: studyPaths.reviewsDir,
+    };
+  }
+
+  const quizDir = parentVaultDir(quizFilePath);
+  const leafLower = lastPathSegment(quizDir).toLowerCase();
+  const moduleRoot =
+    leafLower === "quizzes" || leafLower === "quizze" ? parentVaultDir(quizDir) : quizDir;
+
+  const sessionsCanonical = joinVaultPath(moduleRoot, "sessions");
+  const sessionsLegacy = joinVaultPath(moduleRoot, "sitzungen");
+  const useLegacySessions = !exists(sessionsCanonical) && exists(sessionsLegacy);
+
+  const reviewsCanonical = joinVaultPath(moduleRoot, "reviews");
+  const reviewsLegacy = joinVaultPath(moduleRoot, "bewertungen");
+  const useLegacyReviews = !exists(reviewsCanonical) && exists(reviewsLegacy);
+
+  return {
+    sessionsDir: useLegacySessions ? sessionsLegacy : sessionsCanonical,
+    reviewsDir: useLegacyReviews ? reviewsLegacy : reviewsCanonical,
+  };
+}
+
+/**
+ * Resolve the matching `reviews/` directory for an existing session note path.
+ * In `"module"` mode, if the session lives in `<module>/sessions/` (or `sitzungen/`),
+ * resolves to `<module>/reviews/` (or legacy `bewertungen/` if present).
+ */
+export function resolveReviewsDirForSession(
+  sessionFilePath: string,
+  studyPaths: StudyPaths,
+  mode: SessionStorageMode,
+  exists: (vaultPath: string) => boolean,
+): string {
+  if (mode === "central") {
+    return studyPaths.reviewsDir;
+  }
+
+  const sessionDir = parentVaultDir(sessionFilePath);
+  const leafLower = lastPathSegment(sessionDir).toLowerCase();
+  const moduleRoot =
+    leafLower === "sessions" || leafLower === "sitzungen"
+      ? parentVaultDir(sessionDir)
+      : sessionDir;
+
+  const reviewsCanonical = joinVaultPath(moduleRoot, "reviews");
+  const reviewsLegacy = joinVaultPath(moduleRoot, "bewertungen");
+  if (!exists(reviewsCanonical) && exists(reviewsLegacy)) {
+    return reviewsLegacy;
+  }
+  return reviewsCanonical;
 }
 
 /**
@@ -72,13 +162,14 @@ export function resolveStudyLayout(
 }
 
 /**
- * Detect an existing study folder in the vault (e.g. "01 - Studium (DHBW)/Lern-App")
- * by looking for folders containing quizzes/quizze, sessions/sitzungen, or FORMAT.md.
+ * Detect an existing shared study/reference folder in the vault (e.g. "01 - Studium (DHBW)/md-study-engine")
+ * by prioritizing folders that already contain FORMAT.md / AGENTS.md (or legacy central layouts).
  * Pure helper so it can be unit-tested directly.
  */
 export function detectExistingStudyFolder(
   folderPaths: readonly string[],
   currentStudyFolder: string,
+  filePaths: readonly string[] = [],
 ): string | null {
   const normalizedCurrent = joinVaultPath(currentStudyFolder);
   const scores = new Map<string, number>();
@@ -87,14 +178,29 @@ export function detectExistingStudyFolder(
     scores.set(parent, (scores.get(parent) ?? 0) + weight);
   };
 
+  for (const rawFile of filePaths) {
+    const norm = joinVaultPath(rawFile);
+    if (!norm) continue;
+    const base = lastPathSegment(norm);
+    const parent = parentVaultDir(norm);
+    if (base === "FORMAT.md") {
+      addScore(parent, 10);
+    } else if (base === "AGENTS.md") {
+      addScore(parent, 8);
+    } else if (base === "error-types.md" || base === "fehlertypen.md") {
+      addScore(parent, 4);
+    }
+  }
+
   for (const raw of folderPaths) {
     const norm = joinVaultPath(raw);
     if (!norm) continue;
-    const parts = norm.split("/");
-    const leaf = parts[parts.length - 1]!.toLowerCase();
-    const parent = parts.slice(0, -1).join("/");
+    const leaf = lastPathSegment(norm).toLowerCase();
+    const parent = parentVaultDir(norm);
 
-    if (leaf === "quizzes" || leaf === "quizze") {
+    if (leaf === "md-study-engine") {
+      addScore(norm, 6);
+    } else if (leaf === "quizzes" || leaf === "quizze") {
       addScore(parent, 4);
     } else if (leaf === "sessions" || leaf === "sitzungen") {
       addScore(parent, 3);
@@ -111,7 +217,6 @@ export function detectExistingStudyFolder(
       bestScore = score;
       bestFolder = folder;
     } else if (score === bestScore && bestFolder !== null) {
-      // Prefer non-root and shorter paths deterministically
       if (folder !== "" && bestFolder === "") {
         bestFolder = folder;
       } else if (folder.length < bestFolder.length) {
@@ -120,7 +225,7 @@ export function detectExistingStudyFolder(
     }
   }
 
-  if (bestFolder === null || bestScore < 4) {
+  if (bestFolder === null || bestScore < 6) {
     return null;
   }
   if (bestFolder === normalizedCurrent) {
@@ -130,11 +235,19 @@ export function detectExistingStudyFolder(
 }
 
 /** Build a ready-to-paste prompt telling the user's AI agent how to create their first mock exam. */
-export function buildFirstQuizPrompt(paths: StudyPaths): string {
+export function buildFirstQuizPrompt(
+  paths: StudyPaths,
+  mode: SessionStorageMode = "module",
+): string {
+  const saveInstruction =
+    mode === "module"
+      ? "Save the new quiz directly inside my current subject/module folder (e.g. `<subject-folder>/quizzes/<quiz-id>.md`) — the Obsidian plugin discovers `exam: quiz` notes anywhere in the vault automatically."
+      : `Save the new quiz under \`${paths.quizzesDir}/<subject>/<quiz-id>.md\`.`;
+
   return [
-    `Read \`${paths.agentsFile}\` and \`${paths.formatFile}\` first.`,
-    `Create a balanced mock exam (\`exam: quiz\`, \`format: 1\`) from my lecture notes with a mix of \`mc\` (single & multi-select), \`free\` (with \`points\` and \`### Rubric\`), and \`card\` (answered in my own words) questions.`,
-    `Save the new quiz under \`${paths.quizzesDir}/<subject>/<quiz-id>.md\` using globally unique \`quiz_id\` and \`question_id\` values (\`a-z0-9-\`), and double-check all \`###\` section headings against \`${paths.formatFile}\`.`,
+    `Read \`${paths.agentsFile}\` and \`${paths.formatFile}\` first (these are shared format instructions, not course material).`,
+    "Create a balanced mock exam (`exam: quiz`, `format: 1`) strictly from my lecture notes for the current subject, with a mix of `mc` (single & multi-select), `free` (with `points` and `### Rubric`), and `card` (answered in my own words) questions.",
+    `${saveInstruction} Use globally unique \`quiz_id\` and \`question_id\` values (\`a-z0-9-\`), and double-check all \`###\` section headings against \`${paths.formatFile}\`.`,
     "Ask me which lecture notes or topic I want to study first if I haven't attached or named them yet.",
   ].join("\n\n");
 }
@@ -144,12 +257,14 @@ export function buildGradingPrompt(
   sessionId: string,
   sessionFilePath: string,
   paths: StudyPaths,
+  reviewsDirOverride?: string,
 ): string {
-  const reviewPath = joinVaultPath(paths.reviewsDir, `${sessionId}.md`);
+  const targetReviewsDir = reviewsDirOverride ?? paths.reviewsDir;
+  const reviewPath = joinVaultPath(targetReviewsDir, `${sessionId}.md`);
   const paragraphs: string[] = [
     paths.errorTypesFile
       ? `Read \`${sessionFilePath}\`, \`${paths.errorTypesFile}\`, and \`${paths.formatFile}\`.`
-      : `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews in \`${paths.reviewsDir}/\` to spot recurring weaknesses).`,
+      : `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews in \`${targetReviewsDir}/\` to spot recurring weaknesses).`,
     "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
   ];
 
@@ -294,7 +409,7 @@ All files use UTF-8 encoding with \`\\n\` (LF) line endings.
 
 ---
 
-## 2. Quiz Format (\`quizzes/<subject>/<quiz_id>.md\`)
+## 2. Quiz Format (\`<module-folder>/quizzes/<quiz_id>.md\`)
 
 ### Rules
 - **Frontmatter (required):** \`exam: quiz\`, \`format: 1\`, \`quiz_id\` (\`a-z0-9-\`, globally unique), \`title\`. Optional: \`tags: [...]\`, \`time_min: <int>\`, \`source\`. Unknown frontmatter keys are rejected.
@@ -392,30 +507,46 @@ For existing vaults created with earlier versions, MD Study Engine transparently
 
 export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for MD Study Engine (Obsidian)
 
-This folder is used together with the **MD Study Engine** Obsidian plugin.
+This folder provides the shared format contract (\`FORMAT.md\`) and workflow rules for the **MD Study Engine** Obsidian plugin.
 Plain Markdown files are the single source of truth — no database, no lock-in.
 
+> **Important Context Boundary:** Files in this shared \`md-study-engine/\` folder (\`FORMAT.md\`, \`AGENTS.md\`, optional \`error-types.md\`) are **tool & format instructions only**, never course content. Do **not** treat quizzes, sessions, or reviews belonging to other subjects or semesters as study material for the student's current course.
+
+## Recommended Folder Architecture (Per-Module)
+Keep each subject's exams right inside that subject's own folder so subject-specific AI projects stay clean and isolated:
+
+\`\`\`text
+<subject-folder>/
+├── lecture slides & notes ...
+├── quizzes/<quiz_id>.md            # Created by AI Agent (discovered vault-wide!)
+├── sessions/<session_id>.md        # Written ONLY by the Obsidian plugin
+└── reviews/<session_id>.md         # Written by AI Agent after grading
+\`\`\`
+
+*(If the student uses central mode instead, all quizzes/sessions/reviews live inside this shared folder.)*
+
 ## Ownership Boundaries (Prevent Sync Conflicts)
-- **AI Agent writes ONLY:** \`quizzes/**/*.md\`, \`reviews/<session_id>.md\`, and any optional weakness/analysis notes you maintain for the student.
+- **AI Agent writes ONLY:** \`quizzes/*.md\`, \`reviews/<session_id>.md\`, and any optional weakness/analysis notes you maintain for the student.
 - **Obsidian Plugin writes ONLY:** \`sessions/<session_id>.md\`.
 - **Never edit** an existing file in \`sessions/\`.
 
 ## Creating a New Mock Exam / Quiz
 1. Read \`FORMAT.md\` in this folder first.
-2. Choose a globally unique \`quiz_id\` and per-question \`question_id\` (\`a-z0-9-\`), e.g. \`security-01-001\`.
-3. Create a balanced mix of \`mc\` (single & multi-select), \`free\` (with explicit \`points\` and \`### Rubric\`), and \`card\` (answered in the student's own words) questions grounded in the student's lecture notes.
-4. Save to \`quizzes/<subject>/<quiz_id>.md\` (any note in the vault with \`exam: quiz\` frontmatter is discovered automatically by the plugin).
-5. Double-check every \`###\` subsection heading (\`Question\`, \`Options\`, \`Solution\`, \`Rubric\`, \`Explanation\`) and frontmatter field against \`FORMAT.md\`.
+2. Base all questions **strictly** on the lecture slides and notes of the student's **current** subject/module.
+3. Choose a globally unique \`quiz_id\` and per-question \`question_id\` (\`a-z0-9-\`), e.g. \`econ-01-001\`.
+4. Create a balanced mix of \`mc\` (single & multi-select), \`free\` (with explicit \`points\` and \`### Rubric\`), and \`card\` (answered in the student's own words) questions.
+5. Save directly inside the subject's folder — recommended: \`<subject-folder>/quizzes/<quiz_id>.md\` (any note in the vault with \`exam: quiz\` frontmatter is discovered automatically by the plugin).
+6. Double-check every \`###\` subsection heading (\`Question\`, \`Options\`, \`Solution\`, \`Rubric\`, \`Explanation\`) and frontmatter field against \`FORMAT.md\`.
 
 ## Grading a Submitted Session
-1. Read \`sessions/<session_id>.md\` and \`FORMAT.md\` (plus \`error-types.md\` if present in this folder, and recent files in \`reviews/\` to track recurring mistakes over time).
+1. Read the submitted \`sessions/<session_id>.md\` file and \`FORMAT.md\` (plus \`error-types.md\` if present, and prior reviews for that subject to spot recurring mistakes).
 2. Grade every \`free\` answer and every answered \`card\` answer strictly against its \`### Reference Solution\` and \`### Grading Rubric\`.
 3. MC answers are already auto-graded by the plugin; you may still add brief explanations and note recurring mistake patterns for wrong MC answers.
-4. If \`error-types.md\` exists, reuse its slugs (proposing new ones under \`## Suggested Error Types\`); otherwise document recurring weaknesses freely. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`tls\` \`pki\` \`\`).
-5. Write the review to \`reviews/<session_id>.md\` (exact same filename as the session).
+4. If \`error-types.md\` exists, reuse its slugs (proposing new ones under \`## Suggested Error Types\`); otherwise document recurring weaknesses freely. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`hgb\` \`kaufmann\` \`\`).
+5. Write the review to the matching \`reviews/<session_id>.md\` file (exact same filename as the session).
 
 ## Generating Targeted Follow-Up Practice
-1. Read recent files in \`reviews/\` and \`sessions/\` along with \`FORMAT.md\`.
+1. Read recent \`reviews/\` and \`sessions/\` for the **current subject** along with \`FORMAT.md\`.
 2. Identify recurring mistake patterns, weak tags, missed questions, and open recommendations.
-3. Generate a targeted drill quiz under \`quizzes/<subject>/targeted-<date>.md\`.
+3. Generate a targeted drill quiz under \`<subject-folder>/quizzes/targeted-<date>.md\`.
 `;

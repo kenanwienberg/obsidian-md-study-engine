@@ -18,9 +18,13 @@ import {
   OBSIDIAN_AGENTS_MD_CONTENT,
   STARTER_DEMO_QUIZ_MD,
   STARTER_ERROR_TYPES_MD,
+  type SessionStorageMode,
+  type SessionTargetDirs,
   type StudyPaths,
   detectExistingStudyFolder,
   joinVaultPath,
+  resolveReviewsDirForSession,
+  resolveSessionDirsForQuiz,
   resolveStudyLayout,
 } from "./templates/agentFiles";
 
@@ -46,21 +50,41 @@ export interface InitializeResult {
 export class VaultService {
   private readonly app: App;
   private readonly getStudyFolder: () => string;
+  private readonly getSessionStorageMode: () => SessionStorageMode;
   private readonly pluginVersion: string;
 
-  constructor(app: App, getStudyFolder: () => string, pluginVersion: string) {
+  constructor(
+    app: App,
+    getStudyFolder: () => string,
+    getSessionStorageMode: () => SessionStorageMode,
+    pluginVersion: string,
+  ) {
     this.app = app;
     this.getStudyFolder = getStudyFolder;
+    this.getSessionStorageMode = getSessionStorageMode;
     this.pluginVersion = pluginVersion;
   }
 
   getStudyPaths(): StudyPaths {
-    return resolveStudyLayout(this.getStudyFolder(), (vaultPath) => {
-      if (!vaultPath) {
-        return true;
-      }
-      return this.app.vault.getAbstractFileByPath(normalizePath(vaultPath)) !== null;
-    });
+    return resolveStudyLayout(this.getStudyFolder(), (vaultPath) => this.vaultPathExists(vaultPath));
+  }
+
+  getSessionDirsForQuiz(quizFilePath: string): SessionTargetDirs {
+    return resolveSessionDirsForQuiz(
+      quizFilePath,
+      this.getStudyPaths(),
+      this.getSessionStorageMode(),
+      (vaultPath) => this.vaultPathExists(vaultPath),
+    );
+  }
+
+  getReviewsDirForSession(sessionFilePath: string): string {
+    return resolveReviewsDirForSession(
+      sessionFilePath,
+      this.getStudyPaths(),
+      this.getSessionStorageMode(),
+      (vaultPath) => this.vaultPathExists(vaultPath),
+    );
   }
 
   vaultPathExists(vaultPath: string): boolean {
@@ -70,13 +94,12 @@ export class VaultService {
     return this.app.vault.getAbstractFileByPath(normalizePath(vaultPath)) !== null;
   }
 
-  /** Detect whether another folder in the vault already holds a study layout (quizzes/ or quizze/). */
+  /** Detect whether another folder in the vault already holds FORMAT.md / AGENTS.md or a central study layout. */
   detectSuggestedStudyFolder(): string | null {
-    const folderPaths = this.app.vault
-      .getAllLoadedFiles()
-      .filter((f): f is TFolder => f instanceof TFolder)
-      .map((f) => f.path);
-    return detectExistingStudyFolder(folderPaths, this.getStudyFolder());
+    const allLoaded = this.app.vault.getAllLoadedFiles();
+    const folderPaths = allLoaded.filter((f): f is TFolder => f instanceof TFolder).map((f) => f.path);
+    const filePaths = allLoaded.filter((f): f is TFile => f instanceof TFile).map((f) => f.path);
+    return detectExistingStudyFolder(folderPaths, this.getStudyFolder(), filePaths);
   }
 
   /** Check which core and optional agent files already exist in the current study folder. */
@@ -306,10 +329,10 @@ export class VaultService {
     }
   }
 
-  /** Create a collision-free new `in_progress` session file in the configured sessions folder. */
-  async createNewSessionFile(quiz: Quiz): Promise<{ session: Session; file: TFile }> {
-    const paths = this.getStudyPaths();
-    await this.ensureFolder(paths.sessionsDir);
+  /** Create a collision-free new `in_progress` session file in the resolved sessions folder for this quiz. */
+  async createNewSessionFile(quiz: Quiz, quizFilePath?: string): Promise<{ session: Session; file: TFile }> {
+    const targetDirs = this.getSessionDirsForQuiz(quizFilePath ?? quiz.path ?? "");
+    await this.ensureFolder(targetDirs.sessionsDir);
 
     const now = new Date();
     const baseId = generateSessionIdBase(quiz.quizId, now);
@@ -319,7 +342,7 @@ export class VaultService {
     let counter = 2;
     while (
       this.app.vault.getAbstractFileByPath(
-        normalizePath(joinVaultPath(paths.sessionsDir, `${sessionId}.md`)),
+        normalizePath(joinVaultPath(targetDirs.sessionsDir, `${sessionId}.md`)),
       ) !== null
     ) {
       sessionId = `${baseId}-${counter}`;
@@ -327,7 +350,7 @@ export class VaultService {
     }
 
     const session = createSessionFromQuiz(quiz, sessionId, startedAt, "exam", this.pluginVersion);
-    const targetPath = normalizePath(joinVaultPath(paths.sessionsDir, `${sessionId}.md`));
+    const targetPath = normalizePath(joinVaultPath(targetDirs.sessionsDir, `${sessionId}.md`));
     session.path = targetPath;
 
     const markdown = writeSession(session);
@@ -350,10 +373,18 @@ export class VaultService {
     includeErrorTypes?: boolean;
   }): Promise<InitializeResult> {
     const paths = this.getStudyPaths();
+    const mode = this.getSessionStorageMode();
     const created: string[] = [];
     const skipped: string[] = [];
 
-    const folders = [paths.studyFolder, paths.quizzesDir, paths.sessionsDir, paths.reviewsDir];
+    // In module mode, keep the shared study folder clean (only create subfolders in central mode or when seeding demo quiz)
+    const folders: string[] = [paths.studyFolder];
+    if (mode === "central") {
+      folders.push(paths.quizzesDir, paths.sessionsDir, paths.reviewsDir);
+    } else if (options?.includeStarterQuiz) {
+      folders.push(paths.quizzesDir);
+    }
+
     for (const dir of folders) {
       if (!dir) {
         continue;

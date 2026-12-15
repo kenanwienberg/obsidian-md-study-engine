@@ -28,6 +28,7 @@ export default class MdStudyEnginePlugin extends Plugin {
     this.vaultService = new VaultService(
       this.app,
       () => this.settings.studyFolder,
+      () => this.settings.sessionStorageMode,
       this.manifest.version,
     );
 
@@ -309,7 +310,7 @@ export default class MdStudyEnginePlugin extends Plugin {
     }
 
     try {
-      const { file: sessionFile } = await this.vaultService.createNewSessionFile(quiz);
+      const { file: sessionFile } = await this.vaultService.createNewSessionFile(quiz, file.path);
       this.refreshOpenHubViews();
       await this.openExamLeaf({
         sessionPath: sessionFile.path,
@@ -414,7 +415,8 @@ export default class MdStudyEnginePlugin extends Plugin {
 
   async copyGradingPromptForSession(sessionId: string, sessionFilePath: string): Promise<void> {
     const paths = this.vaultService.getStudyPaths();
-    const prompt = buildGradingPrompt(sessionId, sessionFilePath, paths);
+    const reviewsDir = this.vaultService.getReviewsDirForSession(sessionFilePath);
+    const prompt = buildGradingPrompt(sessionId, sessionFilePath, paths, reviewsDir);
     await navigator.clipboard.writeText(prompt);
     new Notice("Agent grading prompt copied to clipboard.");
   }

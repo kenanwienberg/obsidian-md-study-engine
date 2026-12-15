@@ -136,7 +136,7 @@ export class HubView extends ItemView {
       {
         num: "Step 1",
         title: "Your AI agent builds quizzes",
-        body: "Point Claude Code, Cowork, Antigravity, Codex, or Cursor to AGENTS.md & FORMAT.md to generate exam notes directly from your lecture slides and notes.",
+        body: "Point Claude Code, Cowork, Antigravity, Codex, or Cursor to AGENTS.md & FORMAT.md to generate exam notes directly inside each subject's folder.",
       },
       {
         num: "Step 2",
@@ -146,7 +146,7 @@ export class HubView extends ItemView {
       {
         num: "Step 3",
         title: "Your AI agent grades & coaches",
-        body: "Submit to auto-grade MC and write a structured Markdown report in sessions/. Copy the 1-click grading prompt so your agent grades open answers into reviews/.",
+        body: "Submit to auto-grade MC and save a structured Markdown report in sessions/. Copy the 1-click grading prompt so your agent writes feedback into reviews/.",
       },
     ];
 
@@ -162,10 +162,14 @@ export class HubView extends ItemView {
 
     const folderRow = setupPanel.createDiv({ cls: "mse-setup-folder-row" });
     const folderLabelWrap = folderRow.createDiv({ cls: "mse-setup-folder-label" });
-    folderLabelWrap.createEl("strong", { text: "Recommended setup · Study folder" });
+    folderLabelWrap.createEl("strong", { text: "Recommended setup · Shared agent folder" });
+    const modeSummary =
+      this.plugin.settings.sessionStorageMode === "module"
+        ? "Sessions & reviews save inside each quiz's module folder (keeps subject AI projects isolated)"
+        : `All sessions save centrally to "${status.paths.sessionsDir}/"`;
     folderLabelWrap.createDiv({
       cls: "mse-muted",
-      text: `Saves sessions to "${status.paths.sessionsDir}/" · agent files live here`,
+      text: modeSummary,
     });
 
     const folderInputGroup = folderRow.createDiv({ cls: "mse-setup-folder-controls" });
@@ -288,7 +292,7 @@ export class HubView extends ItemView {
     });
     copyFirstPromptBtn.addEventListener("click", async () => {
       const latestPaths = this.plugin.vaultService.getStudyPaths();
-      const prompt = buildFirstQuizPrompt(latestPaths);
+      const prompt = buildFirstQuizPrompt(latestPaths, this.plugin.settings.sessionStorageMode);
       await navigator.clipboard.writeText(prompt);
       new Notice("Agent quiz-creation prompt copied to clipboard.");
     });
