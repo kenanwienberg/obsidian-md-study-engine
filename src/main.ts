@@ -7,7 +7,11 @@ import {
 import { buildGradingPrompt } from "./templates/agentFiles";
 import { type QuizFileEntry, VaultService } from "./vaultService";
 import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
-import { clearNoteBanner, renderNoteBanner } from "./views/NoteBanner";
+import {
+  clearNoteChrome,
+  renderNoteBanner,
+  revealMarkdownInView,
+} from "./views/NoteBanner";
 import { QuizPickerModal, SessionPickerModal } from "./views/QuizPickerModal";
 import { type ValidationIssueGroup, ValidationModal } from "./views/ValidationModal";
 
@@ -96,6 +100,12 @@ export default class MdStudyEnginePlugin extends Plugin {
     );
 
     this.registerEvent(
+      this.app.workspace.on("file-open", () => {
+        this.refreshActiveBanner();
+      }),
+    );
+
+    this.registerEvent(
       this.app.metadataCache.on("changed", (file) => {
         const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (activeView?.file?.path === file.path) {
@@ -105,7 +115,7 @@ export default class MdStudyEnginePlugin extends Plugin {
     );
 
     this.app.workspace.onLayoutReady(() => {
-      this.refreshActiveBanner();
+      this.refreshAllMarkdownBanners();
     });
   }
 
@@ -115,10 +125,10 @@ export default class MdStudyEnginePlugin extends Plugin {
       this.bannerRefreshTimerId = null;
     }
 
-    // Remove any injected banners from open MarkdownViews cleanly
+    // Remove any injected banners and spoiler covers from open MarkdownViews cleanly
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       if (leaf.view instanceof MarkdownView) {
-        clearNoteBanner(leaf.view);
+        clearNoteChrome(leaf.view);
       }
     }
   }
@@ -149,10 +159,34 @@ export default class MdStudyEnginePlugin extends Plugin {
     }
     const file = activeView.file;
     if (!file) {
-      clearNoteBanner(activeView);
+      clearNoteChrome(activeView);
       return;
     }
     void renderNoteBanner(this, activeView, file);
+  }
+
+  refreshAllMarkdownBanners(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof MarkdownView) {
+        if (leaf.view.file) {
+          void renderNoteBanner(this, leaf.view, leaf.view.file);
+        } else {
+          clearNoteChrome(leaf.view);
+        }
+      }
+    }
+  }
+
+  /** Open a note in raw Markdown mode (lifting the spoiler cover) and scroll to `line` (1-based). */
+  async openNoteForEditing(file: TFile, line = 1): Promise<void> {
+    const leaf = this.app.workspace.getLeaf(false);
+    await leaf.openFile(file, {
+      eState: { line: Math.max(0, line - 1) },
+    });
+    if (leaf.view instanceof MarkdownView) {
+      revealMarkdownInView(leaf.view, file.path);
+      await renderNoteBanner(this, leaf.view, file);
+    }
   }
 
   async openQuizPicker(): Promise<void> {
@@ -172,6 +206,7 @@ export default class MdStudyEnginePlugin extends Plugin {
           "Quiz validation errors",
           [{ filePath: entry.file.path, file: entry.file, errors: entry.errors }],
           paths.formatFile,
+          (targetFile, line) => this.openNoteForEditing(targetFile, line),
         ).open();
       }
     }).open();
@@ -214,6 +249,7 @@ export default class MdStudyEnginePlugin extends Plugin {
         "Quiz validation errors",
         [{ filePath: file.path, file, errors }],
         paths.formatFile,
+        (targetFile, line) => this.openNoteForEditing(targetFile, line),
       ).open();
       return;
     }
@@ -279,6 +315,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       "Quiz validation errors",
       [{ filePath: file.path, file, errors }],
       paths.formatFile,
+      (targetFile, line) => this.openNoteForEditing(targetFile, line),
     ).open();
   }
 
@@ -316,6 +353,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       "Vault quiz validation errors",
       issueGroups,
       paths.formatFile,
+      (targetFile, line) => this.openNoteForEditing(targetFile, line),
     ).open();
   }
 

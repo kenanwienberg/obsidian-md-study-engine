@@ -4,7 +4,9 @@ import type MdStudyEnginePlugin from "./main";
 export interface MdStudyEngineSettings {
   /** Vault-relative folder where sessions/, reviews/, FORMAT.md, AGENTS.md, and error-types.md live. */
   studyFolder: string;
-  /** Show a subtle top action banner when opening a quiz or in-progress session note. */
+  /** Cover raw quiz & in-progress session Markdown behind a spoiler-free start screen by default. */
+  hideQuizSourceByDefault: boolean;
+  /** Show a subtle top action banner when viewing raw quiz or session notes. */
   showNoteBanner: boolean;
   /** Default debounce interval (ms) for vault autosave during an active exam. */
   autosaveDelayMs: number;
@@ -14,6 +16,7 @@ export interface MdStudyEngineSettings {
 
 export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   studyFolder: "md-study-engine",
+  hideQuizSourceByDefault: true,
   showNoteBanner: true,
   autosaveDelayMs: 800,
   enableMcNumberShortcuts: true,
@@ -75,15 +78,30 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName("Exam experience").setHeading();
 
     new Setting(containerEl)
-      .setName("Show action banner on quiz notes")
+      .setName("Spoiler-free cover on quiz notes")
       .setDesc(
-        "Displays a subtle top bar with a 'Start mock exam' button (or syntax error details) whenever you open a quiz note or an in-progress session note.",
+        "Displays a clean start screen over quiz notes and in-progress session notes so answer keys and solutions are never accidentally spoiled. You can reveal raw Markdown anytime with one click.",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.hideQuizSourceByDefault)
+          .onChange(async (value) => {
+            this.plugin.settings.hideQuizSourceByDefault = value;
+            await this.plugin.saveSettings();
+            this.plugin.refreshAllMarkdownBanners();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Show action banner on raw notes")
+      .setDesc(
+        "Displays a subtle top bar with quick exam actions when viewing raw quiz or submitted session Markdown.",
       )
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.showNoteBanner).onChange(async (value) => {
           this.plugin.settings.showNoteBanner = value;
           await this.plugin.saveSettings();
-          this.plugin.refreshActiveBanner();
+          this.plugin.refreshAllMarkdownBanners();
         }),
       );
 

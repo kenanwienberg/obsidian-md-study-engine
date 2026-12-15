@@ -210,6 +210,11 @@ export class ExamView extends ItemView {
   }
 
   private refreshTabHeader(): void {
+    const displayText = this.getDisplayText();
+    const viewWithTitle = this as ExamView & { titleEl?: HTMLElement };
+    if (viewWithTitle.titleEl) {
+      viewWithTitle.titleEl.setText(displayText);
+    }
     const leafWithHeader = this.leaf as WorkspaceLeaf & { updateHeader?: () => void };
     if (typeof leafWithHeader.updateHeader === "function") {
       leafWithHeader.updateHeader();
@@ -450,7 +455,7 @@ export class ExamView extends ItemView {
       rightMeta.createEl("code", { text: answer.questionId });
 
       // Question Markdown body (rendered natively via Obsidian's MarkdownRenderer)
-      const promptEl = card.createDiv({ cls: "mse-md-body" });
+      const promptEl = card.createDiv({ cls: "mse-md-body markdown-rendered" });
       await MarkdownRenderer.render(this.app, ctx.promptMd, promptEl, sourcePath, renderComp);
 
       // Answer input controls
@@ -1080,7 +1085,7 @@ export class ExamView extends ItemView {
       right.createEl("code", { text: answer.answerId });
 
       // Prompt
-      const promptEl = card.createDiv({ cls: "mse-md-body" });
+      const promptEl = card.createDiv({ cls: "mse-md-body markdown-rendered" });
       await MarkdownRenderer.render(this.app, ctx.promptMd, promptEl, sourcePath, renderComp);
 
       // Visual MC diff or student's text answer
@@ -1091,10 +1096,12 @@ export class ExamView extends ItemView {
           const isSelected = answer.selected.includes(opt.letter);
 
           const row = diffWrap.createDiv({ cls: "mse-mc-option mse-mc-option-static" });
-          if (isCorrect) {
+          if (isSelected && isCorrect) {
             row.addClass("is-correct");
-          } else if (isSelected) {
+          } else if (isSelected && !isCorrect) {
             row.addClass("is-incorrect");
+          } else if (!isSelected && isCorrect) {
+            row.addClass("is-missed");
           }
 
           row.createEl("strong", { cls: "mse-mc-letter", text: `${opt.letter}.` });
@@ -1104,9 +1111,9 @@ export class ExamView extends ItemView {
           if (isSelected && isCorrect) {
             row.createSpan({ cls: "mse-badge mse-badge-ok", text: "Your choice · Correct" });
           } else if (isSelected && !isCorrect) {
-            row.createSpan({ cls: "mse-badge mse-badge-err", text: "Your choice" });
+            row.createSpan({ cls: "mse-badge mse-badge-err", text: "Your choice · Wrong" });
           } else if (isCorrect) {
-            row.createSpan({ cls: "mse-badge mse-badge-ok", text: "Correct answer" });
+            row.createSpan({ cls: "mse-badge mse-badge-warn", text: "Missed · Correct" });
           }
         }
       } else {
@@ -1134,7 +1141,7 @@ export class ExamView extends ItemView {
           if (answer.reference) {
             solHead.createSpan({ cls: "mse-muted", text: `Reference: ${answer.reference}` });
           }
-          const solBody = solBox.createDiv({ cls: "mse-md-body" });
+          const solBody = solBox.createDiv({ cls: "mse-md-body markdown-rendered" });
           await MarkdownRenderer.render(
             this.app,
             answer.solutionMd,
@@ -1147,7 +1154,7 @@ export class ExamView extends ItemView {
         if (answer.rubricMd !== null) {
           const rubWrap = solBox.createDiv({ cls: "mse-rubric-block" });
           rubWrap.createEl("strong", { text: "Grading rubric" });
-          const rubBody = rubWrap.createDiv({ cls: "mse-md-body" });
+          const rubBody = rubWrap.createDiv({ cls: "mse-md-body markdown-rendered" });
           await MarkdownRenderer.render(this.app, answer.rubricMd, rubBody, sourcePath, renderComp);
         }
 
@@ -1160,7 +1167,7 @@ export class ExamView extends ItemView {
           if (answer.solutionMd === null && answer.reference) {
             expHead.createSpan({ cls: "mse-muted", text: `Reference: ${answer.reference}` });
           }
-          const expBody = expWrap.createDiv({ cls: "mse-md-body" });
+          const expBody = expWrap.createDiv({ cls: "mse-md-body markdown-rendered" });
           await MarkdownRenderer.render(this.app, explanationMd, expBody, sourcePath, renderComp);
         }
       } else if (answer.reference) {

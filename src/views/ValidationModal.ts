@@ -12,17 +12,20 @@ export class ValidationModal extends Modal {
   private readonly titleText: string;
   private readonly groups: readonly ValidationIssueGroup[];
   private readonly formatFilePath: string;
+  private readonly onOpenNote?: (file: TFile, line: number) => Promise<void>;
 
   constructor(
     app: App,
     titleText: string,
     groups: readonly ValidationIssueGroup[],
     formatFilePath: string,
+    onOpenNote?: (file: TFile, line: number) => Promise<void>,
   ) {
     super(app);
     this.titleText = titleText;
     this.groups = groups;
     this.formatFilePath = formatFilePath;
+    this.onOpenNote = onOpenNote;
   }
 
   onOpen(): void {
@@ -54,10 +57,14 @@ export class ValidationModal extends Modal {
         });
         openBtn.addEventListener("click", async () => {
           const firstLine = group.errors.find((e) => e.line !== null)?.line ?? 1;
-          const leaf = this.app.workspace.getLeaf(false);
-          await leaf.openFile(group.file!, {
-            eState: { line: Math.max(0, firstLine - 1) },
-          });
+          if (this.onOpenNote) {
+            await this.onOpenNote(group.file!, firstLine);
+          } else {
+            const leaf = this.app.workspace.getLeaf(false);
+            await leaf.openFile(group.file!, {
+              eState: { line: Math.max(0, firstLine - 1) },
+            });
+          }
           this.close();
         });
       }
@@ -81,7 +88,7 @@ export class ValidationModal extends Modal {
         if (err.questionId) {
           li.createEl("code", { cls: "mse-error-qid", text: err.questionId });
         }
-        li.createSpan({ text: err.message });
+        li.createSpan({ cls: "mse-error-msg", text: err.message });
       }
     }
 
