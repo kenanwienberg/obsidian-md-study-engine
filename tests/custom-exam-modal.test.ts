@@ -146,6 +146,16 @@ describe("CustomExamModal subject picker", () => {
     expect(labels.some((l) => l?.includes("120"))).toBe(false);
   });
 
+  it("keeps every quiz row to three grid cells (checkbox, title, count + coverage)", () => {
+    const { root } = openModal();
+    const rows = Array.from(root.querySelectorAll(".mse-mixer-quiz-row"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.children).toHaveLength(3);
+      expect(row.lastElementChild?.querySelector(".mse-mixer-coverage")).not.toBeNull();
+    }
+  });
+
   it("shows the subject folder name instead of the full path", () => {
     const { root } = openModal();
     const names = Array.from(root.querySelectorAll(".mse-mixer-folder-name")).map(

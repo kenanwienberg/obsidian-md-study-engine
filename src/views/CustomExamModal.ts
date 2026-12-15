@@ -436,12 +436,13 @@ export class CustomExamModal extends Modal {
         .createEl("input", { attr: { type: "checkbox" } });
       qInput.checked = false;
       qLabel.createSpan({ cls: "mse-mixer-quiz-title", text: item.quiz.title });
-      qLabel.createSpan({
-        cls: "mse-muted mse-mixer-count",
-        text: `${item.quiz.questions.length} q`,
-      });
-      qLabel.createSpan({
-        cls: "mse-muted mse-mixer-coverage",
+      // Count and practice coverage share the right-hand grid column, so they never wrap
+      // into a row of their own under the checkbox.
+      const metaEl = qLabel.createSpan({ cls: "mse-muted mse-mixer-meta" });
+      metaEl.createSpan({ cls: "mse-mixer-count", text: `${item.quiz.questions.length} q` });
+      metaEl.appendText(" · ");
+      metaEl.createSpan({
+        cls: "mse-mixer-coverage",
         text: formatCoverage(this.coverageOf([item])),
       });
 
