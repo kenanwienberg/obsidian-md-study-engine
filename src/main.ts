@@ -7,6 +7,7 @@ import {
 } from "./settings";
 import { buildGradingPrompt } from "./templates/agentFiles";
 import { type QuizFileEntry, VaultService } from "./vaultService";
+import { AbortSessionModal } from "./views/AbortSessionModal";
 import { CustomExamModal } from "./views/CustomExamModal";
 import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
 import { HubView, VIEW_TYPE_HUB } from "./views/HubView";
@@ -349,6 +350,15 @@ export default class MdStudyEnginePlugin extends Plugin {
       return;
     }
 
+    // One open run per set: starting again continues the unfinished run instead of
+    // piling up identical in-progress sessions. Abort it (orange ✕) to start fresh.
+    const existing = await this.findInProgressSessionForQuiz(quiz.quizId);
+    if (existing) {
+      new Notice("Continuing your unfinished run of this set.");
+      await this.openSessionFileInExamView(existing);
+      return;
+    }
+
     try {
       const { file: sessionFile } = await this.vaultService.createNewSessionFile(quiz, file.path);
       this.refreshOpenHubViews();
@@ -360,6 +370,40 @@ export default class MdStudyEnginePlugin extends Plugin {
       const msg = err instanceof Error ? err.message : String(err);
       new Notice(`Failed to start mock exam: ${msg}`);
     }
+  }
+
+  /** Most recently started in-progress session of a set, if any. */
+  async findInProgressSessionForQuiz(quizId: string): Promise<TFile | null> {
+    const sessions = await this.vaultService.discoverInProgressSessions();
+    const matches = sessions
+      .filter((e) => e.session?.quizId === quizId)
+      .sort((a, b) => (b.session?.startedAt ?? "").localeCompare(a.session?.startedAt ?? ""));
+    return matches[0]?.file ?? null;
+  }
+
+  /** Ask, then abort an in-progress run without grading and delete its session file. */
+  confirmAbortSession(sessionFile: TFile, setTitle: string): void {
+    new AbortSessionModal(this.app, setTitle, () => {
+      void this.abortSession(sessionFile);
+    }).open();
+  }
+
+  async abortSession(sessionFile: TFile): Promise<void> {
+    try {
+      // Stop open exam tabs of this session first, so no autosave recreates the file.
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_EXAM)) {
+        if (leaf.view instanceof ExamView && leaf.view.isShowingSession(sessionFile.path)) {
+          await leaf.view.discardWithoutSaving();
+          leaf.detach();
+        }
+      }
+      await this.vaultService.trashInProgressSession(sessionFile);
+      new Notice("Run aborted. The session was deleted without grading.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`Failed to abort session: ${msg}`);
+    }
+    this.refreshOpenHubViews();
   }
 
   async openSessionFileInExamView(sessionFile: TFile): Promise<void> {
