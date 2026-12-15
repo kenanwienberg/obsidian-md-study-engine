@@ -186,7 +186,8 @@ export class CustomExamModal extends Modal {
     // 2b. Repeat mistakes / not practiced yet (derived from past sessions + reviews, no extra state)
     const mistakesSection = contentEl.createDiv({ cls: "mse-mixer-section" });
     mistakesSection.createEl("strong", { text: "Focus" });
-    const mistakesLabel = mistakesSection.createEl("label", { cls: "mse-chip-toggle" });
+    const focusList = mistakesSection.createDiv({ cls: "mse-mixer-focus-list" });
+    const mistakesLabel = focusList.createEl("label", { cls: "mse-chip-toggle" });
     const mistakesInput = mistakesLabel.createEl("input", { attr: { type: "checkbox" } });
     mistakesInput.checked = this.onlyMistakes;
     mistakesLabel.createSpan({
@@ -196,7 +197,7 @@ export class CustomExamModal extends Modal {
       this.onlyMistakes = mistakesInput.checked;
       this.refreshMatchSummary();
     });
-    const unpracticedLabel = mistakesSection.createEl("label", { cls: "mse-chip-toggle" });
+    const unpracticedLabel = focusList.createEl("label", { cls: "mse-chip-toggle" });
     const unpracticedInput = unpracticedLabel.createEl("input", { attr: { type: "checkbox" } });
     unpracticedInput.checked = this.onlyUnpracticed;
     unpracticedLabel.createSpan({
@@ -206,7 +207,7 @@ export class CustomExamModal extends Modal {
       this.onlyUnpracticed = unpracticedInput.checked;
       this.refreshMatchSummary();
     });
-    this.mistakesNoteEl = mistakesSection.createDiv({ cls: "mse-muted" });
+    this.mistakesNoteEl = mistakesSection.createDiv({ cls: "mse-muted mse-mixer-focus-note" });
 
     // 3. Optional tag filter
     const tagsSection = contentEl.createDiv({ cls: "mse-mixer-section" });
