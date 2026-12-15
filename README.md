@@ -1,5 +1,7 @@
 # Mockdown Exams
 
+**[Install from the Obsidian Community Directory →](https://community.obsidian.md/plugins/md-study-engine)**
+
 Turn your lecture notes into realistic mock exams for the last weeks before a test. Your own AI agent (Claude Code, Codex, Cursor, …) writes the exam sets as plain Markdown and grades your free-text answers. Obsidian gives you a distraction-free exam view with a timer, autosave and spoiler protection. No accounts, no API keys, no network: just Markdown files in your vault.
 
 *Formerly MD Study Engine. The plugin ID and the `md-study-engine` folder in your vault stay the same.*
@@ -96,9 +98,9 @@ Each question is a `##` heading with its ID, a few properties and `###` sections
 
 ## Installation
 
-### From Community Plugins (recommended)
-1. Open *Settings → Community plugins → Browse*.
-2. Search for **Mockdown Exams**, install and enable it.
+### From the Community Directory (recommended)
+1. Open the [plugin page in the Obsidian Community Directory](https://community.obsidian.md/plugins/md-study-engine) and install it from there, or in Obsidian open *Settings → Community plugins → Browse* and search for **Mockdown Exams**.
+2. Enable **Mockdown Exams** under *Settings → Community plugins*.
 
 ### Using BRAT (beta versions)
 1. Install **BRAT** from *Settings → Community plugins → Browse*.
