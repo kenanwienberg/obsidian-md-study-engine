@@ -1359,20 +1359,44 @@
   gap: 5px;
 }
 
+/* Subject and quiz rows share one grid: checkbox | text (wraps) | count (right-aligned, never wraps).
+   Checkbox and count sit on the first text line so multi-line titles stay aligned. */
+.mse-mixer-folder-row,
+.mse-mixer-quiz-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 8px;
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
 .mse-mixer-folder-row {
+  font-weight: 600;
+}
+
+.mse-mixer-check {
   display: flex;
   align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: var(--font-ui-small);
+  height: 1.4em;
+}
+
+.mse-mixer-check input[type="checkbox"] {
+  margin: 0;
+}
+
+.mse-mixer-count {
+  min-width: 3.5em;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .mse-mixer-subject-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  flex: 1 1 auto;
 }
 
 .mse-mixer-folder-name {
@@ -1389,9 +1413,7 @@
 }
 
 .mse-mixer-subject-summary {
-  flex: 0 0 auto;
   font-weight: 400;
-  white-space: nowrap;
 }
 
 .mse-mixer-quiz-items {
@@ -1401,13 +1423,6 @@
   padding-left: 22px;
 }
 
-.mse-mixer-quiz-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: var(--font-ui-small);
-}
 
 .mse-mixer-types-row {
   display: flex;

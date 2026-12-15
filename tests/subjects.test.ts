@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   SubjectSelection,
+  compareQuizDisplayOrder,
+  leadingTitleNumber,
   groupBySubject,
   moduleFolderForQuizPath,
   resolveQuizSubject,
@@ -88,5 +90,34 @@ describe("SubjectSelection", () => {
     s.setSubject("bwl", true);
     s.clear();
     expect(s.isEmpty).toBe(true);
+  });
+});
+
+describe("compareQuizDisplayOrder", () => {
+  it("orders lectures by their number, not alphabetically", () => {
+    const dir = "01 - Studium (DHBW)/4. Semester/Wirtschaftsrecht/quizzes";
+    const titles = [
+      "Wirtschaftsrecht – Fragen zur 4. Vorlesung (Makler, Fracht)",
+      "Wirtschaftsrecht – Fragen zur 5. Vorlesung (Gutglaubensschutz)",
+      "Wirtschaftsrecht – Wiederholungsfragen 1. Vorlesung (Handelsrecht)",
+      "Wirtschaftsrecht – Wiederholungsfragen 2. und 3. Vorlesung (Handelsregister)",
+      "Wirtschaftsrecht – Wiederholungsfragen 10. Vorlesung",
+      "Wirtschaftsrecht – Probeklausur",
+    ];
+    const sorted = titles
+      .map((title, i) => ({ title, path: `${dir}/wr-${i}.md` }))
+      .sort(compareQuizDisplayOrder)
+      .map((q) => q.title);
+    expect(sorted).toEqual([titles[2], titles[3], titles[0], titles[1], titles[4], titles[5]]);
+  });
+
+  it("keeps folders together and ignores digits glued to letters", () => {
+    expect(leadingTitleNumber("Klausur SS2024")).toBeNull();
+    expect(leadingTitleNumber("Kapitel 3")).toBe(3);
+    const sorted = [
+      { title: "Kapitel 1", path: "B/quizzes/a.md" },
+      { title: "Kapitel 9", path: "A/quizzes/a.md" },
+    ].sort(compareQuizDisplayOrder);
+    expect(sorted.map((q) => q.path)).toEqual(["A/quizzes/a.md", "B/quizzes/a.md"]);
   });
 });
