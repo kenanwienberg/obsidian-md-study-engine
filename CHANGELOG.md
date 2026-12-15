@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in this file.
+
+## [0.2.5] - 2026-12-15
+
+### Added
+- **Point-budget & combined-exam support in Custom Exam Mixer:**
+  - Switch between drawing by **Target total points** (with 1-click `30 pts / 30 min`, `60 pts / 60 min`, and `120 pts / 120 min` presets) or by **Question count**.
+  - **Auto time limit (`1 pt = 1 min`):** Automatically sets the exam countdown to `Math.ceil(drawnPoints)` minutes (overrideable with manual minutes or untimed).
+  - **Multi-subject balancing:** When two or more subject folders are selected, automatically splits the target points or question count evenly across folders (ideal for combined exams like `2 × 60 pts = 120 min`).
+  - Live pool breakdown showing available questions, total points, and `MC · Free · Card` counts.
+
+## [0.2.4] - 2026-12-15
+
+### Fixed
+- Fixed an Obsidian `DOMTokenList` error in `CustomExamModal` (`addClass("mse-modal", "mse-mixer-modal")`) that prevented the mixer modal body from rendering.
+
+## [0.2.3] - 2026-12-15
+
+### Added
+- **Custom Exam Mixer (`CustomExamModal`):** Build randomized mixed exams across folders, quizzes, question types (`mc`, `free`, `card`), and topic tags in memory — zero throwaway quiz files created on disk.
+- **Module-aware session placement for mixed exams:** Same-module mixes save straight into `<module>/sessions/`; cross-module mixes cleanly fall back to `<studyFolder>/sessions/` with a live destination indicator.
+- **Per-question lookup in `ExamView`:** Resolves `### Explanation` and `shuffle` metadata by `question_id` for `quiz_id: custom` sessions.
+- Added **Custom exam mixer** button in the Study Hub and Command Palette entry (`Build custom mixed exam`).
+
+## [0.2.2] - 2026-12-15
+
+### Added
+- **Lightweight Review View (live-updating):** Automatically detects matching `reviews/<session_id>.md` files (updating live via `app.vault.on` as soon as an AI agent writes or edits a review) and renders combined MC + open-answer score, overall assessment, recommended next steps with tag pills, per-question point badges, error-type badges, Markdown feedback, and read-only agent suggestions right alongside your answers.
+- **Fault-tolerant review parser (`src/formats/review.ts`):** Supports canonical English and legacy German (`lernapp: bewertung`) review files, skips malformed entries with clear notices, and computes combined scores (`computeSessionScore`).
+- **Review Note Banner & Study Hub history:** Opening a `reviews/<id>.md` note shows a 1-click **Open Results & Review view** banner, and the Study Hub displays **Recent results & reviews** with live status/score pills.
+- Added Obsidian ESLint rules, CI check workflow, and automated GitHub Release workflow.
+
+## [0.2.1] - 2026-12-15
+
+### Changed
+- **Pure infrastructure scope:** Removed bundled `error-types.md` generation and UI chips from the plugin; the plugin now ships strictly `FORMAT.md` and `AGENTS.md`.
+- **Agent memory guidance in `AGENTS.md`:** Added a *Tracking Recurring Mistakes* section recommending that the user's AI agent check for an existing mistake-log / `error-types.md` (module folder first, then central) and maintain one per module or centrally if desired.
+- **Complete Session Format docs in `FORMAT.md`:** Added Section 3 documenting the plugin-written `sessions/<session_id>.md` format (`## <answer_id>`, blockquote `### Answer`, `### Reference Solution`, `### Grading Rubric`).
+
+## [0.2.0] - 2026-12-15
+
+### Added
+- **Per-Module Folder Architecture (`sessionStorageMode: "module"` — new default):** Keep each subject's quizzes right inside its own module folder (`<subject>/quizzes/`), with sessions automatically written to `<subject>/sessions/` and grading prompts targeting `<subject>/reviews/` so subject-specific AI projects stay cleanly isolated.
+- Central storage mode remains selectable under *Settings → MD Study Engine → Session & review location*.
+- Smarter shared study folder auto-detection prioritizing folders containing `FORMAT.md` and `AGENTS.md`, plus explicit context-boundary guidance in `AGENTS.md`.
+
+## [0.1.2] - 2026-12-15
+
+### Changed
+- Separated core onboarding files (`FORMAT.md`, `AGENTS.md`) from optional recommended extras in the Study Hub setup panel and adapted the grading prompt dynamically.
+
+## [0.1.1] - 2026-12-15
+
+### Added
+- **Interactive Study Hub & Landing Page (`HubView`):** Opens automatically once on first plugin activation (and anytime via the graduation-cap ribbon icon). Explains the 3-step agent-first workflow, auto-detects existing study folders, provides 1-click onboarding (+ optional 3-question Quick Start Demo quiz) and AI agent quiz-creation prompts, and lists resumable sessions and vault quizzes grouped by folder.
+
+## [0.1.0] - 2026-12-15
+
+### Added
+- Initial V1 release of **MD Study Engine** for Obsidian (desktop & mobile, zero Python/server/API keys).
+- Vault-wide discovery of `exam: quiz` (and legacy `lernapp: quiz`) notes, strict quiz parser/validator with 1-click **Copy fix prompt for agent**, and byte-identical lossless session writer/parser.
+- **Spoiler-free Quiz & In-Progress Session Cover** over raw Markdown notes (one click to edit raw Markdown).
+- **Distraction-free `ExamView`:** Native Obsidian `MarkdownRenderer` (LaTeX, Mermaid, tables, code blocks, callouts, `[[Wikilinks]]`), strict spoiler protection while `in_progress`, deterministic MC shuffling & multi-select, free-text & own-words flashcards, countdown/overtime timer, question navigator, `Cmd/Ctrl+S` + `1–9` shortcuts, serialized Vault autosave, and read-only post-submit summary with visual MC diff and 1-click **Copy agent grading prompt**.
