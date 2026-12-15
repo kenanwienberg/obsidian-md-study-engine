@@ -1,10 +1,34 @@
 # Mockdown Exams
 
-*Formerly MD Study Engine. Plugin ID and the `md-study-engine` folder in your vault stay the same.*
+Turn your lecture notes into realistic mock exams for the last weeks before a test. Your own AI agent (Claude Code, Codex, Cursor, …) writes the exam sets as plain Markdown and grades your free-text answers. Obsidian gives you a distraction-free exam view with a timer, autosave and spoiler protection. No accounts, no API keys, no network: just Markdown files in your vault.
 
-Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.
+*Formerly MD Study Engine. The plugin ID and the `md-study-engine` folder in your vault stay the same.*
 
 ![Study Hub: subjects, sets and how much you have practiced](docs/screenshots/01-hub.png)
+
+---
+
+## Features
+
+**Exams**
+- **Distraction-free exam view:** questions rendered natively by Obsidian (LaTeX, Mermaid, code, tables, callouts, `[[links]]`), countdown with overtime, question navigator, `Cmd/Ctrl+S` and `1–9` shortcuts, autosave into a session note.
+- **Three question types:** multiple choice (single or multi-select, shuffled, with an "unsure" toggle), free text with points and a rubric, and flashcards answered in your own words.
+- **Spoiler-free cover:** quiz notes and running sessions open behind a start screen, so answer keys stay hidden until you choose to edit the raw Markdown.
+
+**Grading**
+- **Instant multiple choice results** with a clear diff of what you picked and what was correct.
+- **Free text graded by your agent:** one click copies a grading prompt; your agent writes a review note and the results view picks it up live (points, feedback, error types, next steps).
+
+**Practice**
+- **Exam mixer:** draw a mixed exam across subjects, sets, tags and question types, without creating extra quiz files.
+- **Repeat mistakes:** draws only questions whose latest attempt was wrong, partial or guessed.
+- **Material covered:** every set shows `5/7 practiced`; the mixer can draw only what you have not practiced yet.
+- **Subjects and archive:** sets are grouped by subject folder; archive last semester's subjects to hide them.
+
+**Agent workflow**
+- **Study Hub and onboarding:** creates `FORMAT.md` and `AGENTS.md` (the contract your agent follows) plus an optional demo set, and offers ready-to-copy prompts.
+- **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
+- **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
 
 <details>
 <summary>More screenshots</summary>
@@ -17,50 +41,157 @@ Turn your lecture notes into mock exams. Get graded by your agent. Repeat what y
 
 </details>
 
-## How It Works (3-Step Loop)
+---
 
-1. **Your AI agent creates mock exams inside each subject folder (`<subject>/quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the neutral shared `md-study-engine/AGENTS.md` and `FORMAT.md` so each subject-specific AI project stays 100% isolated from other courses.
-2. **Take exams distraction-free in Obsidian (`<subject>/sessions/*.md`):** Quiz notes are discovered vault-wide and open behind a **spoiler-free cover** so answer keys and solutions are never accidentally revealed. Launch into the exam view with MC shuffling, multi-select, free-text, own-words flashcards, timer, keyboard shortcuts, and vault autosave.
-3. **Your AI agent grades & coaches (`<subject>/reviews/*.md`):** Submitting auto-grades MC with a clear visual diff and gives you a **1-click grading prompt** pointing your agent to your session file and `FORMAT.md` (your agent decides whether to track recurring mistakes per subject or centrally).
+## Quiz frontmatter
 
-## Features
+Every exam set is a Markdown note with this frontmatter:
 
-- **Interactive Study Hub & onboarding:** Opens once on first install (and anytime via the graduation-cap ribbon icon or command palette). Explains the workflow, auto-detects existing study folders, initializes `FORMAT.md`, `AGENTS.md`, and an optional starter demo quiz, and provides 1-click AI agent prompts.
-- **Spoiler-free note cover:** Clicking any `exam: quiz` (or `in_progress` session) note displays a clean start/resume screen instead of exposing `[x]` markers or `### Solution`. One click reveals raw Markdown whenever you want to edit.
-- **Distraction-free exam view:** Native Obsidian `MarkdownRenderer` (LaTeX, Mermaid, tables, code blocks, callouts, `[[Wikilinks]]`), strict spoiler protection while `in_progress`, countdown/overtime timer, question navigator, `Cmd/Ctrl+S` + `1–9` shortcuts, and serialized Vault autosave.
-- **Custom exam mixer:** Randomly draw mixed exams across folders, quizzes, tags, and question types (`mc`/`free`/`card`) in memory — no throwaway quiz files created, and same-module mixes save straight into that module's `sessions/` folder.
-- **Repeat mistakes:** One toggle in the exam mixer draws only questions whose latest graded attempt was wrong, partially right, or guessed. It is derived from your existing session and review notes, so there is no extra state file and no scheduling algorithm.
-- **Material covered:** Each set shows how many of its questions you have answered at least once (`5/7 practiced`), and the mixer can draw only material you haven't practiced yet. Meant for the last weeks before an exam, not for long-term spaced repetition.
-- **Anki export via your agent:** The Study Hub copies a prompt that has your AI agent turn a set into an Anki text-import file (`exports/<quiz_id>-anki.txt`, Anki 2.1.54+). The plugin itself stays offline and needs no Anki add-on.
-- **Lightweight review view (live-updating):** Automatically detects matching `reviews/<session_id>.md` files (updating live as soon as your AI agent writes one) and displays overall assessment, combined MC + open-answer score, per-question points, error-type badges, feedback, and recommended next steps right alongside your answers.
-- **Strict validation + fix prompts:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**.
-- **Mobile: should work, but not tested yet.** The plugin uses only the Obsidian API (no Node.js or Electron), so it installs on mobile, but so far it has only been tested on desktop.
+| Option | Type | Description | Example |
+|---|---|---|---|
+| `exam` | text, **required** | Marks the note as an exam set | `quiz` |
+| `quiz_id` | text, **required** | Unique ID (`a-z0-9-`) | `web-sec-01` |
+| `title` | text, **required** | Shown in the Study Hub and exam view | `Web Security Basics` |
+| `format` | number | Format version | `1` |
+| `tags` | list | Tags for every question in the set | `[security, http]` |
+| `time_min` | number | Time limit in minutes (overtime is recorded) | `20` |
+| `source` | text | Where the material comes from | `"[[Lecture 4]]"` |
 
-## Privacy & Local-First Design
+> [!NOTE]
+> Other properties (for example `aliases` added in Obsidian) are ignored. The full specification lives in `FORMAT.md`, which the Study Hub creates in your vault.
 
-Mockdown Exams runs **100% locally** inside your vault. It makes **no network requests**, collects **no telemetry**, requires **no accounts or API keys**, and only reads/writes plain Markdown notes inside your Obsidian vault.
+```yaml
+---
+exam: quiz
+format: 1
+quiz_id: web-sec-01
+title: Web Security Basics
+tags: [security, http]
+time_min: 20
+---
+```
 
-- **Vault access:** The plugin looks through the list of notes in your vault (via Obsidian's metadata cache) to find quiz, session and review notes wherever you keep them. It only reads notes marked with `exam:` frontmatter and only writes its own session notes, FORMAT.md and AGENTS.md.
-- **Clipboard:** Only written to, and only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
+## Question syntax
+
+Each question is a `##` heading with its ID, a few properties and `###` sections:
+
+| Element | Syntax | Notes |
+|---|---|---|
+| Question heading | `## web-sec-01-001 – Cookie Flags` | ID must be unique across all sets; title optional |
+| Type | `- type: mc` / `free` / `card` | Required |
+| Points | `- points: 4` | Required for `free`, default `1` |
+| Tags, source | `- tags: cookies, xss` / `- reference: Lecture 4, slide 12` | Optional |
+| Options (`mc`) | `- [ ] wrong` / `- [x] correct` | 2–9 options; more than one `[x]` means multi-select |
+| Sections | `### Question`, `### Options`, `### Solution`, `### Rubric`, `### Explanation` | Which ones are allowed depends on the type |
+
+### Rules
+1. Every question needs `### Question`; `mc` needs `### Options`, `free` and `card` need `### Solution`.
+2. `free` questions should have a `### Rubric` so your agent grades consistently.
+3. Question IDs use `a-z0-9-`, e.g. `<quiz_id>-001`.
+4. No `##` or `###` headings inside question text, except inside code blocks.
+5. Unknown section names (typos like `### Soluton`) are reported by the validator.
+6. Sessions are written by the plugin; reviews are written by your agent with the same file name as the session.
+
+---
 
 ## Installation
 
-### From Community Plugins (once listed)
-
+### From Community Plugins (recommended)
 1. Open *Settings → Community plugins → Browse*.
-2. Search for **Mockdown Exams**, install, and enable it.
+2. Search for **Mockdown Exams**, install and enable it.
 
-### Via BRAT (Beta / Early Access)
-
+### Using BRAT (beta versions)
 1. Install **BRAT** from *Settings → Community plugins → Browse*.
-2. Open BRAT settings → **Add beta plugin** → enter `kenanwienberg/obsidian-md-study-engine`.
+2. In BRAT choose **Add beta plugin** and enter `kenanwienberg/obsidian-md-study-engine`.
 3. Enable **Mockdown Exams** under *Settings → Community plugins*.
 
-### Manual Installation
-
-1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/kenanwienberg/obsidian-md-study-engine/releases/latest).
+### Manual installation
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/kenanwienberg/obsidian-md-study-engine/releases/latest).
 2. Copy them into `<your-vault>/.obsidian/plugins/md-study-engine/`.
-3. Reload Obsidian and enable **Mockdown Exams** under *Settings → Community plugins*.
+3. Reload Obsidian and enable **Mockdown Exams**.
+
+---
+
+## Usage
+
+### 1. Set up the agent files
+Open the Study Hub (graduation-cap icon in the ribbon). It creates `md-study-engine/FORMAT.md` and `md-study-engine/AGENTS.md` and can add a demo set. Point your agent at these two files.
+
+### 2. Let your agent create sets
+Ask your agent to turn your lecture notes into a set in `<subject>/quizzes/`. A complete example:
+
+```markdown
+---
+exam: quiz
+format: 1
+quiz_id: web-sec-01
+title: Web Security Basics
+tags: [security, http]
+time_min: 15
+---
+
+## web-sec-01-001 – Cookie Flags
+- type: mc
+- tags: cookies, xss
+
+### Question
+Which `Set-Cookie` attribute prevents JavaScript from reading the cookie?
+
+### Options
+- [ ] Secure
+- [x] HttpOnly
+- [ ] SameSite=Strict
+
+### Explanation
+`HttpOnly` blocks client-side script access to the cookie.
+
+## web-sec-01-002 – CSRF Defense
+- type: free
+- points: 3
+
+### Question
+Name two server-side defenses against CSRF and explain why each works.
+
+### Solution
+1. Anti-CSRF tokens validated per session or request.
+2. `SameSite` cookies combined with `Origin`/`Referer` checks.
+
+### Rubric
+- 1 pt per defense (max 2)
+- 1 pt for explaining why a cross-site attacker cannot bypass them
+
+## web-sec-01-003
+- type: card
+
+### Question
+Explain in your own words what Perfect Forward Secrecy guarantees.
+
+### Solution
+A leaked long-term server key does not expose past sessions, because each session uses an ephemeral key exchange.
+```
+
+> [!TIP]
+> Run *Validate all quiz notes in vault* from the command palette after your agent writes new sets.
+
+### 3. Take the exam
+Open a set and press **Start mock exam**, or build a mixed exam with **Custom exam mixer** in the Study Hub. Answers are autosaved to `<subject>/sessions/`.
+
+### 4. Get graded
+After **Submit**, multiple choice is graded instantly. Click **Copy grading prompt** and paste it into your agent; it writes `<subject>/reviews/<session_id>.md`.
+
+### 5. Results and review
+The results view shows your score, the agent's feedback per question and recommended next steps. Use **Repeat mistakes** or **Not practiced yet** in the mixer for the next round.
+
+---
+
+## Privacy and permissions
+
+- **Local only:** no network requests, no telemetry, no accounts or API keys.
+- **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions and reviews wherever you keep them. It reads only notes with `exam:` frontmatter and writes only its own session notes, `FORMAT.md`, `AGENTS.md` and the optional demo set.
+- **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
+- **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.
+
+---
 
 ## Development
 
@@ -71,12 +202,7 @@ npm test
 npm run build
 ```
 
-## Releasing
-
-- **Stable:** bump with `npm version <x.y.z>`, then push the tag (or run the workflow below with the same version).
-- **Automatic beta:** every push or merge to `main` publishes the next pre-release for BRAT, e.g. `0.2.6-beta.5` (next patch after `manifest.json`, next free beta number). Changes that only touch Markdown files or `LICENSE` are skipped. Auto betas are never marked as latest.
-- **Release descriptions** are written by `scripts/release-notes.mjs`: merged PRs since the previous tag with their summary, the matching CHANGELOG section and a diff link. *Actions → Refresh pre-release descriptions → Run workflow* rewrites existing pre-releases (stable releases are never edited).
-- **Manual pre-release:** on GitHub open *Actions → Release Obsidian plugin → Run workflow*, keep the branch on `main`, and enter a version newer than `manifest.json`, e.g. `0.2.6-beta.1`. It is published as a pre-release and never marked as latest.
+Every merge to `main` publishes a beta for BRAT. Stable releases are started from *Actions → Release Obsidian plugin* with a version that matches `manifest.json`. Release notes come from `scripts/release-notes.mjs` and the CHANGELOG.
 
 ## License
 
