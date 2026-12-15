@@ -1,4 +1,5 @@
 import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
+import type { Quiz } from "./formats";
 import {
   DEFAULT_SETTINGS,
   type MdStudyEngineSettings,
@@ -6,6 +7,7 @@ import {
 } from "./settings";
 import { buildGradingPrompt } from "./templates/agentFiles";
 import { type QuizFileEntry, VaultService } from "./vaultService";
+import { CustomExamModal } from "./views/CustomExamModal";
 import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
 import { HubView, VIEW_TYPE_HUB } from "./views/HubView";
 import {
@@ -62,6 +64,14 @@ export default class MdStudyEnginePlugin extends Plugin {
       name: "Open quiz picker (quick modal)",
       callback: () => {
         void this.openQuizPicker();
+      },
+    });
+
+    this.addCommand({
+      id: "open-custom-exam-mixer",
+      name: "Build custom mixed exam",
+      callback: () => {
+        void this.openCustomExamMixer();
       },
     });
 
@@ -265,6 +275,36 @@ export default class MdStudyEnginePlugin extends Plugin {
         ).open();
       }
     }).open();
+  }
+
+  async openCustomExamMixer(): Promise<void> {
+    const entries = await this.vaultService.discoverAllQuizzes();
+    const hasValid = entries.some((e) => e.quiz !== null);
+    if (!hasValid) {
+      new Notice("No valid quiz notes found yet — opening Study Hub to get started.");
+      await this.openHubView();
+      return;
+    }
+
+    new CustomExamModal(this.app, this, entries).open();
+  }
+
+  async startCustomExam(customQuiz: Quiz, sessionsDir: string): Promise<void> {
+    try {
+      const { file: sessionFile } = await this.vaultService.createNewSessionFile(
+        customQuiz,
+        undefined,
+        sessionsDir,
+      );
+      this.refreshOpenHubViews();
+      await this.openExamLeaf({
+        sessionPath: sessionFile.path,
+        quizPath: null,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`Failed to start custom exam: ${msg}`);
+    }
   }
 
   async openInProgressSessionPicker(): Promise<void> {

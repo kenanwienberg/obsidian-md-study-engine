@@ -80,6 +80,7 @@ export class ExamView extends ItemView {
   private reviewFile: TFile | null = null;
   private session: Session | null = null;
   private quiz: Quiz | null = null;
+  private sourceQuestionsById: Map<string, Question> = new Map();
   private review: Review | null = null;
   private reviewParseErrors: readonly FormatError[] = [];
 
@@ -239,6 +240,7 @@ export class ExamView extends ItemView {
     this.reviewFile = null;
     this.session = null;
     this.quiz = null;
+    this.sourceQuestionsById = new Map();
     this.review = null;
     this.reviewParseErrors = [];
     this.activeQuestionIndex = 0;
@@ -282,6 +284,16 @@ export class ExamView extends ItemView {
       }
     }
 
+    // Build source question lookup (handles both single-quiz and multi-quiz "custom" sessions)
+    if (this.quiz) {
+      for (const q of this.quiz.questions) {
+        this.sourceQuestionsById.set(q.questionId, q);
+      }
+    } else {
+      const neededIds = new Set(session.answers.map((a) => a.questionId));
+      this.sourceQuestionsById = await this.plugin.vaultService.findQuestionsByIds(neededIds);
+    }
+
     if (session.status === "submitted") {
       await this.loadMatchingReview(session, abstractSession.path);
     }
@@ -319,15 +331,8 @@ export class ExamView extends ItemView {
   }
 
   private buildQuestionContexts(session: Session): QuestionDisplayContext[] {
-    const byQuestionId = new Map<string, Question>();
-    if (this.quiz) {
-      for (const q of this.quiz.questions) {
-        byQuestionId.set(q.questionId, q);
-      }
-    }
-
     return session.answers.map((answer, index) => {
-      const sourceQuestion = byQuestionId.get(answer.questionId) ?? null;
+      const sourceQuestion = this.sourceQuestionsById.get(answer.questionId) ?? null;
 
       let promptMd = answer.questionCopyMd;
       let canonicalOptions: ResolvedMcOption[] = [];

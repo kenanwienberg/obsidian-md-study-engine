@@ -2,6 +2,7 @@ import { type App, TFile, TFolder, normalizePath } from "obsidian";
 import {
   type FormatError,
   FormatException,
+  type Question,
   type Quiz,
   type Review,
   type Session,
@@ -26,6 +27,7 @@ import {
   type StudyPaths,
   detectExistingStudyFolder,
   joinVaultPath,
+  resolveCustomExamSessionsDir,
   resolveReviewsDirForSession,
   resolveSessionDirsForQuiz,
   resolveStudyLayout,
@@ -98,6 +100,15 @@ export class VaultService {
   getReviewsDirForSession(sessionFilePath: string): string {
     return resolveReviewsDirForSession(
       sessionFilePath,
+      this.getStudyPaths(),
+      this.getSessionStorageMode(),
+      (vaultPath) => this.vaultPathExists(vaultPath),
+    );
+  }
+
+  getCustomExamSessionsDir(selectedQuizPaths: readonly string[]): string {
+    return resolveCustomExamSessionsDir(
+      selectedQuizPaths,
       this.getStudyPaths(),
       this.getSessionStorageMode(),
       (vaultPath) => this.vaultPathExists(vaultPath),
@@ -255,6 +266,27 @@ export class VaultService {
       }
     }
     return null;
+  }
+
+  /**
+   * Look up individual source questions across all vault quizzes by `question_id`.
+   * Used by `ExamView` for `quiz_id: custom` sessions so MC explanations and shuffle settings resolve.
+   */
+  async findQuestionsByIds(questionIds: ReadonlySet<string>): Promise<Map<string, Question>> {
+    const found = new Map<string, Question>();
+    if (questionIds.size === 0) {
+      return found;
+    }
+    const entries = await this.discoverAllQuizzes();
+    for (const entry of entries) {
+      if (!entry.quiz) continue;
+      for (const question of entry.quiz.questions) {
+        if (questionIds.has(question.questionId) && !found.has(question.questionId)) {
+          found.set(question.questionId, question);
+        }
+      }
+    }
+    return found;
   }
 
   /** Discover all in-progress session notes in the vault. */
@@ -465,9 +497,14 @@ export class VaultService {
   }
 
   /** Create a collision-free new `in_progress` session file in the resolved sessions folder for this quiz. */
-  async createNewSessionFile(quiz: Quiz, quizFilePath?: string): Promise<{ session: Session; file: TFile }> {
-    const targetDirs = this.getSessionDirsForQuiz(quizFilePath ?? quiz.path ?? "");
-    await this.ensureFolder(targetDirs.sessionsDir);
+  async createNewSessionFile(
+    quiz: Quiz,
+    quizFilePath?: string,
+    sessionsDirOverride?: string,
+  ): Promise<{ session: Session; file: TFile }> {
+    const sessionsDir =
+      sessionsDirOverride ?? this.getSessionDirsForQuiz(quizFilePath ?? quiz.path ?? "").sessionsDir;
+    await this.ensureFolder(sessionsDir);
 
     const now = new Date();
     const baseId = generateSessionIdBase(quiz.quizId, now);
@@ -477,7 +514,7 @@ export class VaultService {
     let counter = 2;
     while (
       this.app.vault.getAbstractFileByPath(
-        normalizePath(joinVaultPath(targetDirs.sessionsDir, `${sessionId}.md`)),
+        normalizePath(joinVaultPath(sessionsDir, `${sessionId}.md`)),
       ) !== null
     ) {
       sessionId = `${baseId}-${counter}`;
@@ -485,7 +522,7 @@ export class VaultService {
     }
 
     const session = createSessionFromQuiz(quiz, sessionId, startedAt, "exam", this.pluginVersion);
-    const targetPath = normalizePath(joinVaultPath(targetDirs.sessionsDir, `${sessionId}.md`));
+    const targetPath = normalizePath(joinVaultPath(sessionsDir, `${sessionId}.md`));
     session.path = targetPath;
 
     const markdown = writeSession(session);

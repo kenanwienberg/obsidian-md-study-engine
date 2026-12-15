@@ -1,6 +1,6 @@
 {
   "name": "obsidian-md-study-engine",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Agent-first Markdown mock exams inside Obsidian",
   "main": "main.js",
   "type": "module",

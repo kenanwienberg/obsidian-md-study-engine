@@ -83,6 +83,33 @@ export function resolveSessionDirsForQuiz(
 }
 
 /**
+ * Resolve the sessions directory for a custom mixed exam spanning one or more source quizzes.
+ * - In `"central"` mode: always uses `studyPaths.sessionsDir`.
+ * - In `"module"` mode: if every selected quiz resolves to the exact same module `sessions/` dir,
+ *   saves inside that module folder; if mixed across multiple modules, falls back to `studyPaths.sessionsDir`.
+ */
+export function resolveCustomExamSessionsDir(
+  selectedQuizPaths: readonly string[],
+  studyPaths: StudyPaths,
+  mode: SessionStorageMode,
+  exists: (vaultPath: string) => boolean,
+): string {
+  if (mode === "central" || selectedQuizPaths.length === 0) {
+    return studyPaths.sessionsDir;
+  }
+
+  const resolvedDirs = new Set<string>();
+  for (const quizPath of selectedQuizPaths) {
+    resolvedDirs.add(resolveSessionDirsForQuiz(quizPath, studyPaths, "module", exists).sessionsDir);
+  }
+
+  if (resolvedDirs.size === 1) {
+    return [...resolvedDirs][0]!;
+  }
+  return studyPaths.sessionsDir;
+}
+
+/**
  * Resolve the matching `reviews/` directory for an existing session note path.
  * In `"module"` mode, if the session lives in `<module>/sessions/` (or `sitzungen/`),
  * resolves to `<module>/reviews/` (or legacy `bewertungen/` if present).

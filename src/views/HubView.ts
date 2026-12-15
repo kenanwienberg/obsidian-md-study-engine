@@ -130,6 +130,16 @@ export class HubView extends ItemView {
 
     const headerActions = header.createDiv({ cls: "mse-btn-row" });
 
+    const mixerControl = this.createIconButton(headerActions, {
+      icon: "shuffle",
+      text: "Custom exam mixer",
+      cls: "mod-cta mse-btn-sm",
+      title: "Mix questions across folders, quizzes, tags, and question types",
+    });
+    mixerControl.btn.addEventListener("click", () => {
+      void this.plugin.openCustomExamMixer();
+    });
+
     const validateControl = this.createIconButton(headerActions, {
       icon: "shield-check",
       text: "Validate quizzes",
