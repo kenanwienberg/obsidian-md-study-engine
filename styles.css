@@ -1493,7 +1493,8 @@
   margin: 0;
 }
 
-.mse-mixer-count {
+.mse-mixer-count,
+.mse-mixer-meta {
   min-width: 3.5em;
   text-align: right;
   white-space: nowrap;

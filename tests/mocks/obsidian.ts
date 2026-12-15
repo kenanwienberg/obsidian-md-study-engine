@@ -45,6 +45,12 @@ export function installObsidianDomHelpers(): void {
       info,
     );
   };
+  (Node.prototype as unknown as Record<string, unknown>)["appendText"] = function (
+    this: Node,
+    text: string,
+  ) {
+    this.appendChild(document.createTextNode(text));
+  };
   proto["empty"] = function (this: HTMLElement) {
     this.replaceChildren();
   };
@@ -103,7 +109,10 @@ export class TFolder {}
 
 /** Simplified `normalizePath`: forward slashes, no duplicate/leading/trailing slashes. */
 export function normalizePath(path: string): string {
-  const cleaned = path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+  const cleaned = path
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\/|\/$/g, "");
   return cleaned === "" ? "/" : cleaned;
 }
 
