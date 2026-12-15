@@ -4,6 +4,20 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
+Fixes for the community directory review. No new features.
+
+### Fixed
+- **Aborting a run follows your "Deleted files" setting:** the session note is removed with `FileManager.trashFile` instead of `Vault.trash`, so Obsidian's choice (system trash, `.trash` folder or delete permanently) is respected.
+- **Settings appear in Obsidian's settings search (1.13+):** the settings tab now provides declarative setting definitions; older Obsidian versions still get the same rows rendered the classic way.
+- **CSS:** the mixer rows use `gap` instead of `column-gap`, which the review's CSS check flagged as a partially supported multi-column feature.
+
+### Changed
+- **Minimum Obsidian version is now 1.6.6** (needed for `FileManager.trashFile`). Older Obsidian versions keep getting 0.3.0.
+- **Signed build provenance:** releases attach GitHub artifact attestations for `main.js`, `manifest.json` and `styles.css`.
+- README explains why the plugin lists the notes in your vault and when it writes to the clipboard.
+
 ## [0.3.0] - 2026-12-15
 
 First release for the Obsidian community directory. Minor version bump because the betas since 0.2.5 added features (exam mixer, material covered, repeat mistakes, subject archive); this last step only fixes bugs. Files stay compatible with 0.2.5.

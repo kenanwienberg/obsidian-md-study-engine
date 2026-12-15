@@ -32,6 +32,18 @@ export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   archivedSubjectFolders: [],
 };
 
+/** One settings row: name and description plus a builder that adds its control. */
+interface SettingRow {
+  readonly name: string;
+  readonly desc: string;
+  readonly build: (setting: Setting) => void;
+}
+
+interface SettingSection {
+  readonly heading: string;
+  readonly rows: readonly SettingRow[];
+}
+
 export class MdStudyEngineSettingTab extends PluginSettingTab {
   private readonly plugin: MdStudyEnginePlugin;
 
@@ -40,137 +52,180 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  /**
+   * Obsidian 1.13+: declarative settings, so every row shows up in the settings search.
+   * The rows are the same as in the fallback below; each one renders its own control.
+   */
+  getSettingDefinitions() {
+    return this.sections().map((section) => ({
+      type: "group" as const,
+      heading: section.heading,
+      items: section.rows.map((row) => ({
+        name: row.name,
+        desc: row.desc,
+        render: (setting: Setting) => {
+          // Name and description come from the definition; setting them again is harmless.
+          setting.setName(row.name).setDesc(row.desc);
+          row.build(setting);
+        },
+      })),
+    }));
+  }
+
+  /** Fallback for Obsidian versions before 1.13, which render the tab imperatively. */
   display(): void {
+    this.renderImperatively();
+  }
+
+  private renderImperatively(): void {
     const { containerEl } = this;
     containerEl.empty();
+    for (const section of this.sections()) {
+      new Setting(containerEl).setName(section.heading).setHeading();
+      for (const row of section.rows) {
+        const setting = new Setting(containerEl).setName(row.name).setDesc(row.desc);
+        row.build(setting);
+      }
+    }
+  }
 
-    new Setting(containerEl).setName("Study workspace").setHeading();
-
-    new Setting(containerEl)
-      .setName("Study hub & onboarding")
-      .setDesc(
-        "Open the interactive landing page to view how the agent-first workflow works, copy AI agent prompts, manage files, and launch quizzes.",
-      )
-      .addButton((btn) =>
-        btn.setButtonText("Open study hub").onClick(() => {
-          void this.plugin.openHubView();
-        }),
-      );
-
+  private sections(): SettingSection[] {
     const layout = this.plugin.vaultService.getStudyPaths();
-
-    new Setting(containerEl)
-      .setName("Shared study folder")
-      .setDesc(
-        "Vault-relative folder for shared agent files (FORMAT.md, AGENTS.md). Quizzes are always discovered anywhere in your vault.",
-      )
-      .addText((text) =>
-        text
-          .setPlaceholder("md-study-engine")
-          .setValue(this.plugin.settings.studyFolder)
-          .onChange(async (value) => {
-            this.plugin.settings.studyFolder = value.trim();
-            await this.plugin.saveSettings();
-            this.plugin.refreshOpenHubViews();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Session & review location")
-      .setDesc(
-        "Module folder (recommended) saves sessions/ and expects reviews/ right inside each subject's folder next to its quizzes, keeping subject-specific AI projects isolated. Central mode saves everything under the shared study folder.",
-      )
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption("module", "Module folder (next to quiz — recommended)")
-          .addOption("central", `Central study folder (${layout.sessionsDir}/)`)
-          .setValue(this.plugin.settings.sessionStorageMode)
-          .onChange(async (value) => {
-            this.plugin.settings.sessionStorageMode = value === "central" ? "central" : "module";
-            await this.plugin.saveSettings();
-            this.plugin.refreshOpenHubViews();
-            this.display();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Initialize agent files")
-      .setDesc(
-        "Creates FORMAT.md and AGENTS.md inside your shared study folder (never overwrites existing files).",
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Initialize files")
-          .setCta()
-          .onClick(async () => {
-            const summary = await this.plugin.vaultService.initializeAgentFiles();
-            if (summary.created.length === 0) {
-              new Notice("All study folders and agent files already exist.");
-            } else {
-              new Notice(
-                `Initialized ${summary.created.length} item(s) in "${summary.studyFolder || "/"}".`,
+    return [
+      {
+        heading: "Study workspace",
+        rows: [
+          {
+            name: "Study hub & onboarding",
+            desc: "Open the interactive landing page to view how the agent-first workflow works, copy AI agent prompts, manage files, and launch quizzes.",
+            build: (setting) => {
+              setting.addButton((btn) =>
+                btn.setButtonText("Open study hub").onClick(() => {
+                  void this.plugin.openHubView();
+                }),
               );
-            }
-            this.plugin.refreshOpenHubViews();
-            this.display();
-          }),
-      );
-
-    new Setting(containerEl).setName("Exam experience").setHeading();
-
-    new Setting(containerEl)
-      .setName("Spoiler-free cover on quiz notes")
-      .setDesc(
-        "Displays a clean start screen over quiz notes and in-progress session notes so answer keys and solutions are never accidentally spoiled. You can reveal raw Markdown anytime with one click.",
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.hideQuizSourceByDefault)
-          .onChange(async (value) => {
-            this.plugin.settings.hideQuizSourceByDefault = value;
-            await this.plugin.saveSettings();
-            this.plugin.refreshAllMarkdownBanners();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Show action banner on raw notes")
-      .setDesc(
-        "Displays a subtle top bar with quick exam actions when viewing raw quiz or submitted session Markdown.",
-      )
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.showNoteBanner).onChange(async (value) => {
-          this.plugin.settings.showNoteBanner = value;
-          await this.plugin.saveSettings();
-          this.plugin.refreshAllMarkdownBanners();
-        }),
-      );
-
-    new Setting(containerEl)
-      .setName("Number shortcuts (1–9) for multiple choice")
-      .setDesc(
-        "Press keys 1–9 during an exam (when not typing in a text field) to toggle options on the active multiple-choice question.",
-      )
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.enableMcNumberShortcuts)
-          .onChange(async (value) => {
-            this.plugin.settings.enableMcNumberShortcuts = value;
-            await this.plugin.saveSettings();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Autosave delay (ms)")
-      .setDesc("Debounce delay before writing in-progress answers back to the session Markdown note.")
-      .addSlider((slider) =>
-        slider
-          .setLimits(300, 3000, 100)
-          .setValue(this.plugin.settings.autosaveDelayMs)
-          .onChange(async (value) => {
-            this.plugin.settings.autosaveDelayMs = value;
-            await this.plugin.saveSettings();
-          }),
-      );
+            },
+          },
+          {
+            name: "Shared study folder",
+            desc: "Vault-relative folder for shared agent files (FORMAT.md, AGENTS.md). Quizzes are always discovered anywhere in your vault.",
+            build: (setting) => {
+              setting.addText((text) =>
+                text
+                  .setPlaceholder("md-study-engine")
+                  .setValue(this.plugin.settings.studyFolder)
+                  .onChange(async (value) => {
+                    this.plugin.settings.studyFolder = value.trim();
+                    await this.plugin.saveSettings();
+                    this.plugin.refreshOpenHubViews();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Session & review location",
+            desc: "Module folder (recommended) saves sessions/ and expects reviews/ right inside each subject's folder next to its quizzes, keeping subject-specific AI projects isolated. Central mode saves everything under the shared study folder.",
+            build: (setting) => {
+              setting.addDropdown((dropdown) =>
+                dropdown
+                  .addOption("module", "Module folder (next to quiz — recommended)")
+                  .addOption("central", `Central study folder (${layout.sessionsDir}/)`)
+                  .setValue(this.plugin.settings.sessionStorageMode)
+                  .onChange(async (value) => {
+                    this.plugin.settings.sessionStorageMode =
+                      value === "central" ? "central" : "module";
+                    await this.plugin.saveSettings();
+                    this.plugin.refreshOpenHubViews();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Initialize agent files",
+            desc: "Creates FORMAT.md and AGENTS.md inside your shared study folder (never overwrites existing files).",
+            build: (setting) => {
+              setting.addButton((btn) =>
+                btn
+                  .setButtonText("Initialize files")
+                  .setCta()
+                  .onClick(async () => {
+                    const summary = await this.plugin.vaultService.initializeAgentFiles();
+                    if (summary.created.length === 0) {
+                      new Notice("All study folders and agent files already exist.");
+                    } else {
+                      new Notice(
+                        `Initialized ${summary.created.length} item(s) in "${summary.studyFolder || "/"}".`,
+                      );
+                    }
+                    this.plugin.refreshOpenHubViews();
+                  }),
+              );
+            },
+          },
+        ],
+      },
+      {
+        heading: "Exam experience",
+        rows: [
+          {
+            name: "Spoiler-free cover on quiz notes",
+            desc: "Displays a clean start screen over quiz notes and in-progress session notes so answer keys and solutions are never accidentally spoiled. You can reveal raw Markdown anytime with one click.",
+            build: (setting) => {
+              setting.addToggle((toggle) =>
+                toggle
+                  .setValue(this.plugin.settings.hideQuizSourceByDefault)
+                  .onChange(async (value) => {
+                    this.plugin.settings.hideQuizSourceByDefault = value;
+                    await this.plugin.saveSettings();
+                    this.plugin.refreshAllMarkdownBanners();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Show action banner on raw notes",
+            desc: "Displays a subtle top bar with quick exam actions when viewing raw quiz or submitted session Markdown.",
+            build: (setting) => {
+              setting.addToggle((toggle) =>
+                toggle.setValue(this.plugin.settings.showNoteBanner).onChange(async (value) => {
+                  this.plugin.settings.showNoteBanner = value;
+                  await this.plugin.saveSettings();
+                  this.plugin.refreshAllMarkdownBanners();
+                }),
+              );
+            },
+          },
+          {
+            name: "Number shortcuts (1–9) for multiple choice",
+            desc: "Press keys 1–9 during an exam (when not typing in a text field) to toggle options on the active multiple-choice question.",
+            build: (setting) => {
+              setting.addToggle((toggle) =>
+                toggle
+                  .setValue(this.plugin.settings.enableMcNumberShortcuts)
+                  .onChange(async (value) => {
+                    this.plugin.settings.enableMcNumberShortcuts = value;
+                    await this.plugin.saveSettings();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Autosave delay (ms)",
+            desc: "Debounce delay before writing in-progress answers back to the session Markdown note.",
+            build: (setting) => {
+              setting.addSlider((slider) =>
+                slider
+                  .setLimits(300, 3000, 100)
+                  .setValue(this.plugin.settings.autosaveDelayMs)
+                  .onChange(async (value) => {
+                    this.plugin.settings.autosaveDelayMs = value;
+                    await this.plugin.saveSettings();
+                  }),
+              );
+            },
+          },
+        ],
+      },
+    ];
   }
 }

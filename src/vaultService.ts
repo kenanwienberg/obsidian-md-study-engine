@@ -703,15 +703,16 @@ export class VaultService {
   }
 
   /**
-   * Abort an in-progress session: the file is moved to the trash (system trash,
-   * falling back to Obsidian's .trash) without grading. Submitted sessions are kept.
+   * Abort an in-progress session: the file is deleted the way the user chose in Obsidian's
+   * "Deleted files" setting, without grading. Submitted sessions are kept.
    */
   async trashInProgressSession(file: TFile): Promise<void> {
     const { session } = await this.loadSessionFile(file);
     if (!session || session.status !== "in_progress") {
       throw new Error("Only in-progress sessions can be aborted.");
     }
-    await this.app.vault.trash(file, true);
+    // Respects the user's "Deleted files" preference (system trash, .trash or permanent).
+    await this.app.fileManager.trashFile(file);
   }
 
   /**

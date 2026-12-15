@@ -1479,7 +1479,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  column-gap: 8px;
+  gap: 0 8px;
   cursor: pointer;
   font-size: var(--font-ui-small);
   line-height: 1.4;

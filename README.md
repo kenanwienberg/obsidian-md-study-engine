@@ -38,6 +38,9 @@ Turn your lecture notes into mock exams. Get graded by your agent. Repeat what y
 
 MD Study Engine runs **100% locally** inside your vault. It makes **no network requests**, collects **no telemetry**, requires **no accounts or API keys**, and only reads/writes plain Markdown notes inside your Obsidian vault.
 
+- **Vault access:** The plugin looks through the list of notes in your vault (via Obsidian's metadata cache) to find quiz, session and review notes wherever you keep them. It only reads notes marked with `exam:` frontmatter and only writes its own session notes, FORMAT.md and AGENTS.md.
+- **Clipboard:** Only written to, and only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
+
 ## Installation
 
 ### From Community Plugins (once listed)
