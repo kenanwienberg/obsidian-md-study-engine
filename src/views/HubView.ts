@@ -129,14 +129,8 @@ export class HubView extends ItemView {
     this.contentEl.empty();
     const container = this.contentEl.createDiv({ cls: "mse-exam-container mse-hub-root" });
 
-    // Top Hero Header
+    // Header: action buttons only. The plugin name already shows in the tab and view header.
     const header = container.createDiv({ cls: "mse-hub-header" });
-    const titleBlock = header.createDiv();
-    titleBlock.createEl("h1", { cls: "mse-hub-title", text: "MD Study Engine" });
-    titleBlock.createDiv({
-      cls: "mse-muted",
-      text: "Agent-first Markdown mock exams natively inside Obsidian — zero server, zero lock-in.",
-    });
 
     const headerActions = header.createDiv({ cls: "mse-btn-row" });
 
