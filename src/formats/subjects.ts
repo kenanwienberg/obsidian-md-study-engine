@@ -58,6 +58,13 @@ export function resolveQuizSubject(quiz: Pick<Quiz, "path">): SubjectInfo {
   };
 }
 
+/** True if the quiz note at `quizPath` belongs to one of the archived subject (module) folders. */
+export function isInArchivedSubject(quizPath: string, archivedFolders: readonly string[]): boolean {
+  if (archivedFolders.length === 0) return false;
+  const folder = moduleFolderForQuizPath(quizPath);
+  return archivedFolders.some((f) => normalizePath(f) === folder);
+}
+
 const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /**

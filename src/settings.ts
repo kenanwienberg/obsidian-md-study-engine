@@ -17,6 +17,8 @@ export interface MdStudyEngineSettings {
   enableMcNumberShortcuts: boolean;
   /** Internal flag so the Study Hub landing page opens automatically once on first activation. */
   hasOpenedHubOnFirstRun: boolean;
+  /** Subject (module) folders hidden from the Study Hub and the exam mixer, e.g. last semester's. */
+  archivedSubjectFolders: string[];
 }
 
 export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   autosaveDelayMs: 800,
   enableMcNumberShortcuts: true,
   hasOpenedHubOnFirstRun: false,
+  archivedSubjectFolders: [],
 };
 
 export class MdStudyEngineSettingTab extends PluginSettingTab {

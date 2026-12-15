@@ -1,5 +1,5 @@
 import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
-import type { Quiz } from "./formats";
+import { isInArchivedSubject, type Quiz } from "./formats";
 import {
   DEFAULT_SETTINGS,
   type MdStudyEngineSettings,
@@ -163,6 +163,10 @@ export default class MdStudyEnginePlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const saved = (await this.loadData()) as Partial<MdStudyEngineSettings> | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
+    const archived: unknown = this.settings.archivedSubjectFolders;
+    this.settings.archivedSubjectFolders = Array.isArray(archived)
+      ? archived.filter((f): f is string => typeof f === "string")
+      : [];
   }
 
   async saveSettings(): Promise<void> {
@@ -279,10 +283,16 @@ export default class MdStudyEnginePlugin extends Plugin {
   }
 
   async openCustomExamMixer(preset?: CustomExamPreset): Promise<void> {
-    const entries = await this.vaultService.discoverAllQuizzes();
+    const archived = this.settings.archivedSubjectFolders;
+    const allEntries = await this.vaultService.discoverAllQuizzes();
+    const entries = allEntries.filter((e) => !isInArchivedSubject(e.file.path, archived));
     const hasValid = entries.some((e) => e.quiz !== null);
     if (!hasValid) {
-      new Notice("No valid quiz notes found yet — opening Study Hub to get started.");
+      new Notice(
+        entries.length < allEntries.length
+          ? "All subjects are archived — restore one in the Study Hub."
+          : "No valid quiz notes found yet — opening Study Hub to get started.",
+      );
       await this.openHubView();
       return;
     }

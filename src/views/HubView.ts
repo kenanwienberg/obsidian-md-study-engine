@@ -1,5 +1,11 @@
 import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
-import { computeCoverage, formatCoverage, formatNumber, groupBySubject } from "../formats";
+import {
+  computeCoverage,
+  formatCoverage,
+  formatNumber,
+  groupBySubject,
+  isInArchivedSubject,
+} from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
 import type {
@@ -488,12 +494,16 @@ export class HubView extends ItemView {
     const quizzesSection = container.createDiv({ cls: "mse-hub-section" });
     const quizzesHead = quizzesSection.createDiv({ cls: "mse-hub-section-head" });
 
-    const totalQuestions = quizzes.reduce((sum, q) => sum + (q.quiz?.questions.length ?? 0), 0);
+    const activeQuizzes = this.activeQuizzes();
+    const totalQuestions = activeQuizzes.reduce(
+      (sum, q) => sum + (q.quiz?.questions.length ?? 0),
+      0,
+    );
     const leftTitle = quizzesHead.createDiv({ cls: "mse-hub-section-title-wrap" });
     leftTitle.createEl("h2", { cls: "mse-hub-section-title", text: "Subjects" });
     leftTitle.createSpan({
       cls: "mse-badge",
-      text: `${quizzes.length} set${quizzes.length === 1 ? "" : "s"} · ${totalQuestions} questions`,
+      text: `${activeQuizzes.length} set${activeQuizzes.length === 1 ? "" : "s"} · ${totalQuestions} questions`,
     });
 
     const filterInput = quizzesHead.createEl("input", {
@@ -625,11 +635,70 @@ export class HubView extends ItemView {
     }
   }
 
+  private activeQuizzes(): QuizFileEntry[] {
+    const archived = this.plugin.settings.archivedSubjectFolders;
+    return this.allQuizzes.filter((e) => !isInArchivedSubject(e.file.path, archived));
+  }
+
+  private async setSubjectArchived(folder: string, archived: boolean): Promise<void> {
+    const current = this.plugin.settings.archivedSubjectFolders.filter((f) => f !== folder);
+    this.plugin.settings.archivedSubjectFolders = archived ? [...current, folder] : current;
+    await this.plugin.saveSettings();
+    await this.render();
+  }
+
+  /** Collapsed "Archived (n)" section below the subjects, one Restore button per subject. */
+  private renderArchivedSection(): void {
+    if (!this.quizListEl) return;
+    const archived = this.plugin.settings.archivedSubjectFolders;
+    const archivedEntries = this.allQuizzes.filter((e) => isInArchivedSubject(e.file.path, archived));
+    if (archivedEntries.length === 0) return;
+    const groups = groupBySubject(archivedEntries, (entry) => ({
+      title: entry.quiz?.title ?? entry.file.basename,
+      path: entry.file.path,
+    }));
+
+    const section = this.quizListEl.createEl("details", { cls: "mse-hub-archive" });
+    section.createEl("summary", {
+      cls: "mse-hub-archive-summary mse-muted",
+      text: `Archived (${groups.length})`,
+    });
+    for (const group of groups) {
+      const row = section.createDiv({ cls: "mse-hub-archive-row" });
+      const text = row.createDiv({ cls: "mse-hub-folder-text" });
+      text.createSpan({ cls: "mse-hub-folder-name", text: group.name });
+      text.createSpan({ cls: "mse-hub-folder-path", text: group.folder || "Vault root" });
+      row.createSpan({
+        cls: "mse-muted mse-hub-folder-stats",
+        text: `${group.items.length} set${group.items.length === 1 ? "" : "s"}`,
+      });
+      const restoreBtn = row.createEl("button", {
+        text: "Restore",
+        cls: "mse-btn-sm",
+        attr: { type: "button", title: "Show this subject in the hub and the exam mixer again" },
+      });
+      restoreBtn.addEventListener("click", () => {
+        void this.setSubjectArchived(group.folder, false);
+      });
+    }
+  }
+
   private renderQuizList(): void {
     if (!this.quizListEl) {
       return;
     }
     this.quizListEl.empty();
+    try {
+      this.renderActiveQuizList();
+    } finally {
+      this.renderArchivedSection();
+    }
+  }
+
+  private renderActiveQuizList(): void {
+    if (!this.quizListEl) {
+      return;
+    }
 
     if (this.allQuizzes.length === 0) {
       const empty = this.quizListEl.createDiv({ cls: "mse-hub-empty" });
@@ -643,8 +712,17 @@ export class HubView extends ItemView {
       return;
     }
 
+    const active = this.activeQuizzes();
+    if (active.length === 0) {
+      this.quizListEl.createDiv({
+        cls: "mse-muted mse-hub-empty",
+        text: "All subjects are archived. Restore one below to practice it again.",
+      });
+      return;
+    }
+
     const q = this.filterQuery.trim().toLowerCase();
-    const filtered = this.allQuizzes.filter((entry) => {
+    const filtered = active.filter((entry) => {
       if (!q) return true;
       const haystack = [
         entry.file.path,
@@ -735,6 +813,20 @@ export class HubView extends ItemView {
           void this.plugin.openCustomExamMixer({ subjectKey: group.key, ...preset });
         });
       };
+      const archiveBtn = subjectActions.createEl("button", {
+        cls: "mse-btn-sm mse-hub-archive-btn",
+        attr: {
+          type: "button",
+          title: "Archive subject: hide it from the hub and the exam mixer (files stay untouched)",
+          "aria-label": `Archive ${group.name}`,
+        },
+      });
+      setIcon(archiveBtn, "archive");
+      archiveBtn.addEventListener("click", (evt) => {
+        evt.preventDefault();
+        evt.stopPropagation();
+        void this.setSubjectArchived(group.folder, true);
+      });
       if (validQuizzes.length > 0) {
         const allPracticed = coverage.total > 0 && coverage.practiced === coverage.total;
         addSubjectAction(
@@ -751,6 +843,8 @@ export class HubView extends ItemView {
           {},
         );
       }
+      // Archive sits last, as a quiet icon button.
+      subjectActions.appendChild(archiveBtn);
 
       const cardsWrap = groupWrap.createDiv({ cls: "mse-hub-cards" });
       for (const entry of items) {

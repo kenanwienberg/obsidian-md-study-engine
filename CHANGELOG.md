@@ -5,6 +5,7 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 ## [Unreleased]
 
 ### Added
+- **Archive subjects:** Each subject row in the Study Hub has a small archive button. An archived subject (e.g. last semester's) disappears from the hub and the exam mixer; your files, sessions and reviews stay untouched. A collapsed **Archived (n)** section below the subjects lists them with a **Restore** button. Stored as a list of folder paths in the plugin settings (`archivedSubjectFolders`).
 - **Material covered:** Every set in the Study Hub and in the exam mixer shows how many of its questions you have already answered in a submitted session (e.g. `5/7 practiced`, set runs and mixed exams alike). A new mixer toggle, **Only material I haven't practiced yet**, draws only those questions; together with **Repeat mistakes** it draws everything still open. Derived from your session notes, no extra state file. Deleting a session makes its questions count as not practiced again.
 
 ### Changed
