@@ -259,7 +259,22 @@ export function buildFirstQuizPrompt(
     `Read \`${paths.agentsFile}\` and \`${paths.formatFile}\` first (these are shared format instructions, not course material).`,
     "Create a balanced mock exam (`exam: quiz`, `format: 1`) strictly from my lecture notes for the current subject, with a mix of `mc` (single & multi-select), `free` (with `points` and `### Rubric`), and `card` (answered in my own words) questions.",
     `${saveInstruction} Use globally unique \`quiz_id\` and \`question_id\` values (\`a-z0-9-\`), and double-check all \`###\` section headings against \`${paths.formatFile}\`.`,
+    "Question quality: one target per question, self-contained wording that does not leak the answer, prefer why/how/difference over pure definitions, a minimal `### Solution` (background goes into `### Explanation`), and no duplicates of existing questions for this subject.",
     "Ask me which lecture notes or topic I want to study first if I haven't attached or named them yet.",
+  ].join("\n\n");
+}
+
+/**
+ * Build a ready-to-paste prompt that lets the user's AI agent export a set to an Anki text-import
+ * file. The plugin itself stays offline: no AnkiConnect, no network, no IDs written into notes.
+ */
+export function buildAnkiExportPrompt(paths: StudyPaths): string {
+  return [
+    `Read \`${paths.formatFile}\` first. Then export the quiz note (set) I name to a plain-text file that Anki (2.1.54 or newer) can import via *File → Import*. Ask me which set (or which subject folder) to export if I haven't said so yet. Do not modify the quiz note itself.`,
+    "Save the export next to the subject's `quizzes/` folder as `<subject-folder>/exports/<quiz_id>-anki.txt` (UTF-8). Start the file with exactly these header lines:\n```\n#separator:tab\n#html:true\n#notetype:Basic\n#deck:<Subject>::<quiz title>\n#guid column:1\n#tags column:4\n```",
+    "Then write one line per question with four tab-separated columns: (1) the `question_id` as GUID, so re-importing updates existing cards instead of duplicating them; (2) Front: the `### Question` text, and for `mc` also the options as a list; (3) Back: the `### Solution` (for `mc`: the correct options), followed by the `### Explanation` if present and the `reference` if present; (4) tags: the question's and quiz's tags separated by spaces, plus `md-study-engine`.",
+    "Field rules: convert Markdown to simple HTML (`<br>` for line breaks, `<b>`, `<i>`, `<ul><li>`, `<code>`), escape literal `&`, `<`, `>` as `&amp;`, `&lt;`, `&gt;`, never put a raw tab or line break inside a field, and wrap a field in double quotes (doubling inner quotes) if it contains a double quote. Convert LaTeX `$…$` to `\\(…\\)` and `$$…$$` to `\\[…\\]`. Replace `[[Wikilinks]]` with their plain display text and leave out embedded images.",
+    "Finally tell me the file path and how many cards it contains.",
   ].join("\n\n");
 }
 
@@ -516,6 +531,16 @@ Keep each subject's exams right inside that subject's own folder so subject-spec
 4. Create a balanced mix of \`mc\` (single & multi-select), \`free\` (with explicit \`points\` and \`### Rubric\`), and \`card\` (answered in the student's own words) questions.
 5. Save directly inside the subject's folder — recommended: \`<subject-folder>/quizzes/<quiz_id>.md\` (any note in the vault with \`exam: quiz\` frontmatter is discovered automatically by the plugin).
 6. Double-check every \`###\` subsection heading (\`Question\`, \`Options\`, \`Solution\`, \`Rubric\`, \`Explanation\`) and frontmatter field against \`FORMAT.md\`.
+7. Follow the question-writing rules below.
+
+## Writing Good Questions & Flashcards
+- **One target per question:** each question (especially \`card\`) asks for one fact, reason, distinction, or application. Split questions that hide several unrelated answers.
+- **Self-contained, no leaks:** a question must make sense without the surrounding notes, and must not give away its answer in the wording or the MC options.
+- **Prefer understanding over vocabulary:** ask why, how, when, or what differs, not only "Define X". Use \`card\` for short recall in the student's own words, \`free\` for longer reasoning.
+- **Concrete prompts:** prefer a direct question over a vague cue such as "Explain this topic". State the expected scope (e.g. "Name two …").
+- **Minimal reference solution:** the \`### Solution\` holds the smallest answer that fully satisfies the question; extra background goes into \`### Explanation\`.
+- **No duplicates:** check existing quizzes for this subject first and skip questions that are the same or only reworded.
+- **Fewer, stronger questions:** do not turn every sentence of the notes into a question. Stay faithful to the source; if a claim is unclear, flag it instead of inventing a fact.
 
 ## Grading a Submitted Session
 1. Read the submitted \`sessions/<session_id>.md\` file and \`FORMAT.md\` (plus prior reviews and any existing mistake-log / \`error-types.md\` note — check the module folder first, then this shared folder).

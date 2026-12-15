@@ -1,7 +1,7 @@
 import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 import { formatNumber } from "../formats";
 import type MdStudyEnginePlugin from "../main";
-import { buildFirstQuizPrompt } from "../templates/agentFiles";
+import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
 import type {
   QuizFileEntry,
   SessionFileEntry,
@@ -418,6 +418,28 @@ export class HubView extends ItemView {
         this.flashButtonFeedback(copyFirstPromptControl, {
           originalIcon: "copy",
           originalText: copyPromptText,
+          feedbackIcon: "check",
+          feedbackText: "Copied to clipboard",
+          variant: "ok",
+        });
+      })();
+    });
+
+    const ankiPromptText = "Copy prompt: Export set to Anki";
+    const copyAnkiPromptControl = this.createIconButton(btnRow, {
+      icon: "copy",
+      text: ankiPromptText,
+      title:
+        "Copy a prompt for your AI agent to turn a set into an Anki import file (no Anki add-on or network needed)",
+    });
+    copyAnkiPromptControl.btn.addEventListener("click", () => {
+      void (async () => {
+        const prompt = buildAnkiExportPrompt(this.plugin.vaultService.getStudyPaths());
+        await navigator.clipboard.writeText(prompt);
+        new Notice("Anki export prompt copied to clipboard.");
+        this.flashButtonFeedback(copyAnkiPromptControl, {
+          originalIcon: "copy",
+          originalText: ankiPromptText,
           feedbackIcon: "check",
           feedbackText: "Copied to clipboard",
           variant: "ok",

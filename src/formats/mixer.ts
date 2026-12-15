@@ -11,6 +11,8 @@ export interface CustomExamFilter {
   readonly types?: readonly QuestionType[];
   /** Optional topic tags (OR match: question matches if it contains at least one selected tag). */
   readonly tags?: readonly string[];
+  /** Optional allow-list of question IDs (e.g. "repeat mistakes"). Undefined allows all questions. */
+  readonly onlyQuestionIds?: ReadonlySet<string>;
   /** Draw by question count (default) or by target total points (e.g. 60 or 120 pts). */
   readonly targetMode?: CustomExamTargetMode;
   /** Maximum number of questions to draw when targetMode === "count". */
@@ -42,7 +44,7 @@ export interface PoolStats {
 /** Filter questions across quizzes by quiz IDs, question types, and optional topic tags. */
 export function filterQuestionsForCustomExam(
   quizzes: readonly Quiz[],
-  filter: Pick<CustomExamFilter, "quizIds" | "types" | "tags">,
+  filter: Pick<CustomExamFilter, "quizIds" | "types" | "tags" | "onlyQuestionIds">,
 ): Question[] {
   const quizIdSet =
     filter.quizIds && filter.quizIds.length > 0 ? new Set(filter.quizIds) : null;
@@ -61,6 +63,9 @@ export function filterQuestionsForCustomExam(
     }
     for (const question of quiz.questions) {
       if (seenIds.has(question.questionId)) {
+        continue;
+      }
+      if (filter.onlyQuestionIds && !filter.onlyQuestionIds.has(question.questionId)) {
         continue;
       }
       if (typeSet && !typeSet.has(question.type)) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createFormatError, extractMcPromptAndOptions, parseQuiz } from "../src/formats";
 import {
   STARTER_DEMO_QUIZ_MD,
+  buildAnkiExportPrompt,
   buildFirstQuizPrompt,
   buildFixQuizPrompt,
   buildGradingPrompt,
@@ -210,5 +211,16 @@ describe("detectExistingStudyFolder & starter demo quiz", () => {
     expect(quiz.questions).toHaveLength(3);
     expect(quiz.questions.map((q) => q.type)).toEqual(["mc", "free", "card"]);
     expect(quiz.questions[0]!.options.filter((o) => o.correct)).toHaveLength(3);
+  });
+});
+
+describe("buildAnkiExportPrompt", () => {
+  it("asks for an Anki text-import file with GUID and tag columns", () => {
+    const prompt = buildAnkiExportPrompt(resolveStudyLayout("md-study-engine/", () => false));
+    expect(prompt).toContain("#separator:tab");
+    expect(prompt).toContain("#guid column:1");
+    expect(prompt).toContain("#tags column:4");
+    expect(prompt).toContain("\\(…\\)");
+    expect(prompt).toContain("md-study-engine/FORMAT.md");
   });
 });

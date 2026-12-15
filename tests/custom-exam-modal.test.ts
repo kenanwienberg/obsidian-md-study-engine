@@ -46,7 +46,7 @@ function entry(quiz: Quiz) {
 const WR = "01 - Studium (DHBW)/4. Semester/Wirtschaftsrecht";
 const BWL = "01 - Studium (DHBW)/4. Semester/BWL";
 
-function openModal() {
+function openModal(weakQuestionIds: ReadonlySet<string> = new Set()) {
   const plugin = {
     vaultService: { getCustomExamSessionsDir: () => "sessions" },
   };
@@ -55,7 +55,7 @@ function openModal() {
     entry(makeQuiz("wr-2", `${WR}/quizzes/wr-2.md`, "WR 2. Vorlesung", [5])),
     entry(makeQuiz("bwl-1", `${BWL}/quizzes/bwl-1.md`, "BWL 1", [4])),
   ];
-  const modal = new CustomExamModal({} as never, plugin as never, entries);
+  const modal = new CustomExamModal({} as never, plugin as never, entries, weakQuestionIds);
   modal.open();
   const root = modal.contentEl;
   const subjectBoxes = () =>
@@ -160,5 +160,26 @@ describe("CustomExamModal subject picker", () => {
     expect([...subjectBoxes(), ...quizBoxes()].some((b) => b.checked || b.indeterminate)).toBe(
       false,
     );
+  });
+});
+
+describe("CustomExamModal repeat mistakes", () => {
+  it("restricts the pool to questions to repeat when the toggle is on", () => {
+    const { root, subjectBoxes, badge } = openModal(new Set(["wr-1-2", "bwl-1-1"]));
+    click(subjectBoxes()[1]!); // sorted: BWL, Wirtschaftsrecht
+    expect(badge()).toContain("3 matching questions");
+
+    const toggle = Array.from(root.querySelectorAll<HTMLLabelElement>("label.mse-chip-toggle"))
+      .find((l) => l.textContent?.includes("got wrong"))
+      ?.querySelector("input");
+    expect(toggle).toBeTruthy();
+    click(toggle!);
+    expect(badge()).toContain("1 matching question ");
+    expect(root.textContent).toContain("1 question to repeat in the selected sets");
+  });
+
+  it("explains when there is nothing to repeat yet", () => {
+    const { root } = openModal();
+    expect(root.textContent).toContain("Nothing to repeat yet");
   });
 });

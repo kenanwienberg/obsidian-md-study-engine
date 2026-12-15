@@ -287,7 +287,8 @@ export default class MdStudyEnginePlugin extends Plugin {
       return;
     }
 
-    new CustomExamModal(this.app, this, entries).open();
+    const weakQuestionIds = await this.vaultService.collectWeakQuestionIds();
+    new CustomExamModal(this.app, this, entries, weakQuestionIds).open();
   }
 
   async startCustomExam(customQuiz: Quiz, sessionsDir: string): Promise<void> {

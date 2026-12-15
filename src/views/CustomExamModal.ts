@@ -38,6 +38,9 @@ export class CustomExamModal extends Modal {
    * Not named `selection`: Obsidian's Modal uses that property internally and overwrites it on open().
    */
   private readonly subjectSelection: SubjectSelection;
+  /** Questions whose latest graded attempt was wrong, partial, or guessed (see formats/mistakes.ts). */
+  private readonly weakQuestionIds: ReadonlySet<string>;
+  private onlyMistakes = false;
   private selectedTypes: Set<QuestionType> = new Set(["mc", "free", "card"]);
   private selectedTags: Set<string> = new Set();
 
@@ -58,12 +61,19 @@ export class CustomExamModal extends Modal {
   private timeInputEl: HTMLInputElement | null = null;
   private balanceWrapEl: HTMLElement | null = null;
   private startBtnEl: HTMLButtonElement | null = null;
+  private mistakesNoteEl: HTMLElement | null = null;
   private quizCheckboxes: Map<string, HTMLInputElement> = new Map();
   private subjectRows: Map<string, SubjectRowRefs> = new Map();
 
-  constructor(app: App, plugin: MdStudyEnginePlugin, entries: readonly QuizFileEntry[]) {
+  constructor(
+    app: App,
+    plugin: MdStudyEnginePlugin,
+    entries: readonly QuizFileEntry[],
+    weakQuestionIds: ReadonlySet<string> = new Set(),
+  ) {
     super(app);
     this.plugin = plugin;
+    this.weakQuestionIds = weakQuestionIds;
     const valid = entries
       .filter((e): e is QuizFileEntry & { quiz: Quiz } => e.quiz !== null)
       .map((entry) => ({ entry, quiz: entry.quiz, folder: entry.folder || "/" }));
@@ -164,6 +174,21 @@ export class CustomExamModal extends Modal {
         this.refreshMatchSummary();
       });
     }
+
+    // 2b. Repeat mistakes (derived from past sessions + reviews, no extra state)
+    const mistakesSection = contentEl.createDiv({ cls: "mse-mixer-section" });
+    mistakesSection.createEl("strong", { text: "Repeat mistakes" });
+    const mistakesLabel = mistakesSection.createEl("label", { cls: "mse-chip-toggle" });
+    const mistakesInput = mistakesLabel.createEl("input", { attr: { type: "checkbox" } });
+    mistakesInput.checked = this.onlyMistakes;
+    mistakesLabel.createSpan({
+      text: "Only questions I got wrong, partially right, or guessed last time",
+    });
+    mistakesInput.addEventListener("change", () => {
+      this.onlyMistakes = mistakesInput.checked;
+      this.refreshMatchSummary();
+    });
+    this.mistakesNoteEl = mistakesSection.createDiv({ cls: "mse-muted" });
 
     // 3. Optional tag filter
     const tagsSection = contentEl.createDiv({ cls: "mse-mixer-section" });
@@ -470,7 +495,10 @@ export class CustomExamModal extends Modal {
         : filterQuestionsForCustomExam(selectedQuizzes, {
             types: [...this.selectedTypes],
             tags: [...this.selectedTags],
+            onlyQuestionIds: this.onlyMistakes ? this.weakQuestionIds : undefined,
           });
+
+    this.refreshMistakesNote(selectedQuizzes);
 
     const stats = summarizeQuestionPool(matching);
     const selectedSubjects = new Set(selectedEntries.map((e) => e.subjectKey));
@@ -515,6 +543,31 @@ export class CustomExamModal extends Modal {
     }
   }
 
+  private refreshMistakesNote(selectedQuizzes: readonly Quiz[]): void {
+    if (!this.mistakesNoteEl) return;
+    if (this.weakQuestionIds.size === 0) {
+      this.mistakesNoteEl.setText(
+        "Nothing to repeat yet: no graded wrong, partial, or guessed answers found.",
+      );
+      return;
+    }
+    if (selectedQuizzes.length === 0) {
+      this.mistakesNoteEl.setText(
+        `${this.weakQuestionIds.size} question${this.weakQuestionIds.size === 1 ? "" : "s"} to repeat across all sets. Select a subject first.`,
+      );
+      return;
+    }
+    let inSelection = 0;
+    for (const quiz of selectedQuizzes) {
+      for (const q of quiz.questions) {
+        if (this.weakQuestionIds.has(q.questionId)) inSelection += 1;
+      }
+    }
+    this.mistakesNoteEl.setText(
+      `${inSelection} question${inSelection === 1 ? "" : "s"} to repeat in the selected sets. A question drops out once its latest graded attempt is fully correct.`,
+    );
+  }
+
   private async handleStartCustomExam(): Promise<void> {
     const selectedEntries = this.getSelectedQuizzes();
     if (selectedEntries.length === 0 || this.selectedTypes.size === 0) {
@@ -532,6 +585,7 @@ export class CustomExamModal extends Modal {
       {
         types: [...this.selectedTypes],
         tags: [...this.selectedTags],
+        onlyQuestionIds: this.onlyMistakes ? this.weakQuestionIds : undefined,
         targetMode: this.targetMode,
         count: this.desiredCount,
         targetPoints: this.desiredPoints,
