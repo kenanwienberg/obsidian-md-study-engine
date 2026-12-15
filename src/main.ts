@@ -90,7 +90,7 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     this.addCommand({
       id: "initialize-agent-files",
-      name: "Initialize agent files (FORMAT.md, AGENTS.md, error-types.md)",
+      name: "Initialize agent files (FORMAT.md, AGENTS.md)",
       callback: async () => {
         const result = await this.vaultService.initializeAgentFiles();
         if (result.created.length === 0) {

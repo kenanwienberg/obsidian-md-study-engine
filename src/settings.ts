@@ -2,7 +2,7 @@ import { type App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type MdStudyEnginePlugin from "./main";
 
 export interface MdStudyEngineSettings {
-  /** Vault-relative folder where sessions/, reviews/, FORMAT.md, AGENTS.md, and error-types.md live. */
+  /** Vault-relative folder where sessions/, reviews/, FORMAT.md, and AGENTS.md live. */
   studyFolder: string;
   /** Cover raw quiz & in-progress session Markdown behind a spoiler-free start screen by default. */
   hideQuizSourceByDefault: boolean;
@@ -71,7 +71,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Initialize agent files")
       .setDesc(
-        "Creates quizzes/, sessions/, reviews/, FORMAT.md, AGENTS.md, and error-types.md inside your study folder. Never overwrites existing files and respects legacy German folder layouts (quizze/, sitzungen/, bewertungen/).",
+        "Creates quizzes/, sessions/, reviews/, FORMAT.md, and AGENTS.md inside your study folder. Never overwrites existing files and respects legacy German folder layouts (quizze/, sitzungen/, bewertungen/).",
       )
       .addButton((btn) =>
         btn

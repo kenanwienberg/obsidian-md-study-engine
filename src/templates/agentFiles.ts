@@ -1,5 +1,5 @@
 /**
- * Embedded agent onboarding documents (FORMAT.md, AGENTS.md, error-types.md)
+ * Embedded agent onboarding documents (FORMAT.md, AGENTS.md, optional starter error-types.md & demo quiz)
  * and deterministic clipboard prompt builders.
  */
 
@@ -10,7 +10,10 @@ export interface StudyPaths {
   readonly quizzesDir: string;
   readonly sessionsDir: string;
   readonly reviewsDir: string;
-  readonly errorTypesFile: string;
+  /** Path to an existing error-types.md (or legacy fehlertypen.md), or null if none exists. */
+  readonly errorTypesFile: string | null;
+  /** Canonical path where optional starter error-types.md is created when opted in. */
+  readonly recommendedErrorTypesFile: string;
   readonly formatFile: string;
   readonly agentsFile: string;
   readonly isLegacy: boolean;
@@ -47,17 +50,21 @@ export function resolveStudyLayout(
 
   const errorTypesCanonical = joinVaultPath(studyFolder, "error-types.md");
   const errorTypesLegacy = joinVaultPath(studyFolder, "fehlertypen.md");
-  const useLegacyErrorTypes = !exists(errorTypesCanonical) && exists(errorTypesLegacy);
+  const existingErrorTypes = exists(errorTypesCanonical)
+    ? errorTypesCanonical
+    : exists(errorTypesLegacy)
+      ? errorTypesLegacy
+      : null;
 
-  const isLegacy =
-    useLegacySessions || useLegacyReviews || useLegacyQuizzes || useLegacyErrorTypes;
+  const isLegacy = useLegacySessions || useLegacyReviews || useLegacyQuizzes;
 
   return {
     studyFolder,
     quizzesDir: useLegacyQuizzes ? quizzesLegacy : quizzesCanonical,
     sessionsDir: useLegacySessions ? sessionsLegacy : sessionsCanonical,
     reviewsDir: useLegacyReviews ? reviewsLegacy : reviewsCanonical,
-    errorTypesFile: useLegacyErrorTypes ? errorTypesLegacy : errorTypesCanonical,
+    errorTypesFile: existingErrorTypes,
+    recommendedErrorTypesFile: errorTypesCanonical,
     formatFile: joinVaultPath(studyFolder, "FORMAT.md"),
     agentsFile: joinVaultPath(studyFolder, "AGENTS.md"),
     isLegacy,
@@ -132,20 +139,32 @@ export function buildFirstQuizPrompt(paths: StudyPaths): string {
   ].join("\n\n");
 }
 
-/** Build a ready-to-paste grading prompt tailored to the vault's resolved paths. */
+/** Build a ready-to-paste grading prompt tailored dynamically to the vault's resolved paths. */
 export function buildGradingPrompt(
   sessionId: string,
   sessionFilePath: string,
   paths: StudyPaths,
 ): string {
   const reviewPath = joinVaultPath(paths.reviewsDir, `${sessionId}.md`);
-  return [
-    `Read \`${sessionFilePath}\`, \`${paths.errorTypesFile}\`, and \`${paths.formatFile}\`.`,
-    "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add error types and brief feedback for wrong MC answers).",
-    `Assign only error-type slugs from \`${paths.errorTypesFile}\`; list any proposed new error types under \`## Suggested Error Types\`.`,
+  const paragraphs: string[] = [
+    paths.errorTypesFile
+      ? `Read \`${sessionFilePath}\`, \`${paths.errorTypesFile}\`, and \`${paths.formatFile}\`.`
+      : `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews in \`${paths.reviewsDir}/\` to spot recurring weaknesses).`,
+    "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
+  ];
+
+  if (paths.errorTypesFile) {
+    paragraphs.push(
+      `Assign error-type slugs from \`${paths.errorTypesFile}\`; list any proposed new error types under \`## Suggested Error Types\`.`,
+    );
+  }
+
+  paragraphs.push(
     "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags in trailing backticks (e.g. `` `tls` `csrf` ``).",
-    `Write the completed review in exact \`exam: review\` (\`format: 1\`) syntax to \`${reviewPath}\`.`,
-  ].join("\n\n");
+    `Write the completed review in \`exam: review\` (\`format: 1\`) format to \`${reviewPath}\`.`,
+  );
+
+  return paragraphs.join("\n\n");
 }
 
 /** Build a ready-to-paste fix prompt when a quiz note fails strict validation. */
@@ -225,7 +244,9 @@ exam: error_types
 format: 1
 ---
 
-# Error Types
+# Error Types (Optional Recommended Catalog)
+
+Customize this catalog for your subjects or let your AI agent suggest additions under \`## Suggested Error Types\` in reviews.
 
 ## References & Citations
 - missing-reference: Required source, standard, or rule omitted
@@ -257,7 +278,7 @@ export const FORMAT_MD_CONTENT = `# MD Study Engine – File Format Specificatio
 This document is the authoritative contract for **Obsidian**, **AI coding agents**, and the **MD Study Engine plugin**.
 All files use UTF-8 encoding with \`\\n\` (LF) line endings.
 
-**Write ownership:** You / your AI agent write into \`quizzes/\` and \`reviews/\` (plus optional edits to \`error-types.md\`). The Obsidian plugin only writes into \`sessions/\`.
+**Write ownership:** You / your AI agent write into \`quizzes/\`, \`reviews/\`, and any study/weakness notes you choose to maintain. The Obsidian plugin only writes into \`sessions/\`.
 
 ---
 
@@ -357,17 +378,16 @@ Compromising the server's long-term private key does not allow an attacker to de
   - \`## Overall\` (optional): optional \`- points: x / y\` + brief overall assessment.
   - \`## <answer_id>\` (exact ID from the session file, e.g. \`2026-12-16_1803_web-sec-01#002\`):
     - \`- points: <number>\` (**required** for \`free\` and answered \`card\`, between \`0\` and \`max_points\`; optional and ignored for \`mc\`).
-    - \`- error_types: slug-a, slug-b\` (optional; **only** slugs from \`error-types.md\`).
+    - \`- error_types: slug-a, slug-b\` (optional; concise recurring mistake tags chosen consistently for the subject).
     - \`### Feedback\`: concise, actionable feedback in Markdown.
   - \`## Recommendations\` (recommended when errors occur): numbered list of concrete next study steps; optional trailing tags in backticks (\`\` \`csrf\` \`auth\` \`\`).
   - \`## Question Corrections\` (optional): \`- <question_id>: <note>\`.
-  - \`## Suggested Error Types\` (optional): \`- <slug>: <description>\` (suggestions only; do not modify \`error-types.md\` without asking).
 
 ---
 
 ## 4. Backward Compatibility
 
-For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung|fehlertypen\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`, \`fehlertypen.md\`).
+For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`).
 `;
 
 export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for MD Study Engine (Obsidian)
@@ -376,7 +396,7 @@ This folder is used together with the **MD Study Engine** Obsidian plugin.
 Plain Markdown files are the single source of truth — no database, no lock-in.
 
 ## Ownership Boundaries (Prevent Sync Conflicts)
-- **AI Agent writes ONLY:** \`quizzes/**/*.md\` and \`reviews/<session_id>.md\` (and \`error-types.md\` only when the student explicitly asks).
+- **AI Agent writes ONLY:** \`quizzes/**/*.md\`, \`reviews/<session_id>.md\`, and any optional weakness/analysis notes you maintain for the student.
 - **Obsidian Plugin writes ONLY:** \`sessions/<session_id>.md\`.
 - **Never edit** an existing file in \`sessions/\`.
 
@@ -388,15 +408,14 @@ Plain Markdown files are the single source of truth — no database, no lock-in.
 5. Double-check every \`###\` subsection heading (\`Question\`, \`Options\`, \`Solution\`, \`Rubric\`, \`Explanation\`) and frontmatter field against \`FORMAT.md\`.
 
 ## Grading a Submitted Session
-1. Read \`sessions/<session_id>.md\`, \`error-types.md\`, and \`FORMAT.md\`.
+1. Read \`sessions/<session_id>.md\` and \`FORMAT.md\` (plus \`error-types.md\` if present in this folder, and recent files in \`reviews/\` to track recurring mistakes over time).
 2. Grade every \`free\` answer and every answered \`card\` answer strictly against its \`### Reference Solution\` and \`### Grading Rubric\`.
-3. MC answers are already auto-graded by the plugin; you may still attach error types and brief explanations to wrong MC answers.
-4. Use **only** error-type slugs from \`error-types.md\`. Propose new ones under \`## Suggested Error Types\`.
-5. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`tls\` \`pki\` \`\`).
-6. Write the review to \`reviews/<session_id>.md\` (exact same filename as the session).
+3. MC answers are already auto-graded by the plugin; you may still add brief explanations and note recurring mistake patterns for wrong MC answers.
+4. If \`error-types.md\` exists, reuse its slugs (proposing new ones under \`## Suggested Error Types\`); otherwise document recurring weaknesses freely. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`tls\` \`pki\` \`\`).
+5. Write the review to \`reviews/<session_id>.md\` (exact same filename as the session).
 
 ## Generating Targeted Follow-Up Practice
 1. Read recent files in \`reviews/\` and \`sessions/\` along with \`FORMAT.md\`.
-2. Identify recurring \`error_types\`, weak tags, missed questions, and open recommendations.
+2. Identify recurring mistake patterns, weak tags, missed questions, and open recommendations.
 3. Generate a targeted drill quiz under \`quizzes/<subject>/targeted-<date>.md\`.
 `;

@@ -79,7 +79,7 @@ export class VaultService {
     return detectExistingStudyFolder(folderPaths, this.getStudyFolder());
   }
 
-  /** Check which agent onboarding files already exist in the current study folder. */
+  /** Check which core and optional agent files already exist in the current study folder. */
   getAgentFilesStatus(): {
     paths: StudyPaths;
     hasFormatMd: boolean;
@@ -90,13 +90,14 @@ export class VaultService {
     const paths = this.getStudyPaths();
     const hasFormatMd = this.vaultPathExists(paths.formatFile);
     const hasAgentsMd = this.vaultPathExists(paths.agentsFile);
-    const hasErrorTypes = this.vaultPathExists(paths.errorTypesFile);
+    const hasErrorTypes = paths.errorTypesFile !== null;
     return {
       paths,
       hasFormatMd,
       hasAgentsMd,
       hasErrorTypes,
-      allReady: hasFormatMd && hasAgentsMd && hasErrorTypes,
+      // Core readiness depends only on FORMAT.md & AGENTS.md; error-types.md is strictly optional
+      allReady: hasFormatMd && hasAgentsMd,
     };
   }
 
@@ -341,10 +342,13 @@ export class VaultService {
   }
 
   /**
-   * Create study folders and onboarding agent files (FORMAT.md, AGENTS.md, error-types.md),
-   * plus an optional starter demo quiz. Never overwrites existing files and respects legacy layouts.
+   * Create study folders and core agent files (FORMAT.md, AGENTS.md), plus optional
+   * recommended extras (starter error-types.md and demo quiz). Never overwrites existing files.
    */
-  async initializeAgentFiles(options?: { includeStarterQuiz?: boolean }): Promise<InitializeResult> {
+  async initializeAgentFiles(options?: {
+    includeStarterQuiz?: boolean;
+    includeErrorTypes?: boolean;
+  }): Promise<InitializeResult> {
     const paths = this.getStudyPaths();
     const created: string[] = [];
     const skipped: string[] = [];
@@ -368,9 +372,11 @@ export class VaultService {
       { path: paths.agentsFile, content: OBSIDIAN_AGENTS_MD_CONTENT },
     ];
 
-    // Only seed error-types.md if neither error-types.md nor legacy fehlertypen.md exists
-    if (!paths.isLegacy || this.app.vault.getAbstractFileByPath(normalizePath(paths.errorTypesFile)) === null) {
-      filesToSeed.push({ path: paths.errorTypesFile, content: STARTER_ERROR_TYPES_MD });
+    if (options?.includeErrorTypes && paths.errorTypesFile === null) {
+      filesToSeed.push({
+        path: paths.recommendedErrorTypesFile,
+        content: STARTER_ERROR_TYPES_MD,
+      });
     }
 
     if (options?.includeStarterQuiz) {

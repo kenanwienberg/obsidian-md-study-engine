@@ -44,7 +44,8 @@ describe("resolveStudyLayout", () => {
     expect(paths.quizzesDir).toBe("md-study-engine/quizzes");
     expect(paths.sessionsDir).toBe("md-study-engine/sessions");
     expect(paths.reviewsDir).toBe("md-study-engine/reviews");
-    expect(paths.errorTypesFile).toBe("md-study-engine/error-types.md");
+    expect(paths.errorTypesFile).toBeNull();
+    expect(paths.recommendedErrorTypesFile).toBe("md-study-engine/error-types.md");
     expect(paths.formatFile).toBe("md-study-engine/FORMAT.md");
     expect(paths.agentsFile).toBe("md-study-engine/AGENTS.md");
     expect(paths.isLegacy).toBe(false);
@@ -76,20 +77,28 @@ describe("resolveStudyLayout", () => {
 });
 
 describe("prompt builders", () => {
-  it("builds a grading prompt referencing exact resolved vault paths", () => {
-    const paths = resolveStudyLayout("Lern-App", (p) =>
+  it("builds a grading prompt referencing error-types only when present", () => {
+    const pathsWithoutCatalog = resolveStudyLayout("md-study-engine", () => false);
+    const promptWithout = buildGradingPrompt(
+      "2026-12-16_1803_web-sec-01",
+      "md-study-engine/sessions/2026-12-16_1803_web-sec-01.md",
+      pathsWithoutCatalog,
+    );
+    expect(promptWithout).toContain("md-study-engine/sessions/2026-12-16_1803_web-sec-01.md");
+    expect(promptWithout).toContain("md-study-engine/FORMAT.md");
+    expect(promptWithout).toContain("md-study-engine/reviews/2026-12-16_1803_web-sec-01.md");
+    expect(promptWithout).not.toContain("error-types.md");
+
+    const pathsWithCatalog = resolveStudyLayout("Lern-App", (p) =>
       new Set(["Lern-App/sitzungen", "Lern-App/bewertungen", "Lern-App/fehlertypen.md"]).has(p),
     );
-    const prompt = buildGradingPrompt(
+    const promptWith = buildGradingPrompt(
       "2026-12-16_1803_web-sec-01",
       "Lern-App/sitzungen/2026-12-16_1803_web-sec-01.md",
-      paths,
+      pathsWithCatalog,
     );
-
-    expect(prompt).toContain("Lern-App/sitzungen/2026-12-16_1803_web-sec-01.md");
-    expect(prompt).toContain("Lern-App/fehlertypen.md");
-    expect(prompt).toContain("Lern-App/FORMAT.md");
-    expect(prompt).toContain("Lern-App/bewertungen/2026-12-16_1803_web-sec-01.md");
+    expect(promptWith).toContain("Lern-App/fehlertypen.md");
+    expect(promptWith).toContain("Lern-App/bewertungen/2026-12-16_1803_web-sec-01.md");
   });
 
   it("builds a fix prompt containing file path, format path, and formatted errors", () => {
