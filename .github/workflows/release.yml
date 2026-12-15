@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: write
+  # Read merged pull requests for the release description.
+  pull-requests: read
 
 # Serialize releases so two quick merges never compute the same beta number.
 concurrency:
@@ -40,6 +42,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Full history and tags: the release description lists PRs since the previous tag.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -145,6 +150,13 @@ jobs:
           '
           cat manifest.json
 
+      # Description: what's new since the previous tag (merged PRs with their summary),
+      # plus the matching CHANGELOG section.
+      - name: Write release description
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-notes.mjs --tag "${RELEASE_VERSION}" --sha "${GITHUB_SHA}" --out "${RUNNER_TEMP}/release-notes.md"
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -152,7 +164,8 @@ jobs:
           name: ${{ env.RELEASE_VERSION }}
           # Manual run: creates the tag on the commit this run checked out.
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
+          generate_release_notes: false
           draft: false
           prerelease: ${{ steps.release_type.outputs.prerelease }}
           make_latest: ${{ steps.release_type.outputs.prerelease == 'true' && 'false' || 'true' }}
