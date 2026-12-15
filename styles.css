@@ -1432,6 +1432,20 @@
   margin-top: 6px;
 }
 
+/* "Focus" options: heading on its own line, one option per line, note below */
+.mse-mixer-focus-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mse-mixer-focus-note {
+  margin-top: 6px;
+  font-size: var(--font-ui-small);
+}
+
 .mse-mixer-tags-wrap {
   display: flex;
   flex-wrap: wrap;

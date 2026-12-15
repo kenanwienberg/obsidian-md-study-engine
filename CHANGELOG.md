@@ -11,6 +11,7 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 - **Faster history scans:** Session and review notes are parsed once and kept in memory until the file changes (checked by modification time and size), so the Study Hub, note banners and the mixer no longer re-parse every session on each refresh. Reviews outside the default folder are found through one index per scan instead of a vault-wide search per session. Nothing is written to disk. Measured on a synthetic vault with 1000 sessions and 3000 other notes: about 460 ms for the first scan, about 30 ms for each scan after that.
 
 ### Fixed
+- **Focus section in the exam mixer:** The heading now sits on its own line and both options are listed one below the other, like the other sections.
 - **Custom mixed exam dialog stayed half-rendered in 0.2.6-beta.2:** the match count, tag list and pool summary stayed empty because a field named `selection` clashed with a property Obsidian's `Modal` sets when it opens. Renamed; the test stand-in now mimics that behavior.
 - **Custom mixed exam starts with nothing selected:** Previously every quiz in the vault was pre-selected when the dialog opened.
 - **Vault-unique session IDs:** New sessions now get an ID that no other session or review in the vault uses (previously only the target `sessions/` folder was checked), so same-minute mixed exams in different modules can no longer share an ID and pick up each other's review.
