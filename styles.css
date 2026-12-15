@@ -318,8 +318,144 @@
 
 .mse-btn-sm {
   font-size: var(--font-ui-small);
-  padding: 4px 10px;
+  padding: 5px 11px;
   height: auto;
+}
+
+/* Tactile buttons & click feedback on Study Hub */
+.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link) {
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--interactive-normal);
+  color: var(--text-normal);
+  font-weight: 500;
+  box-shadow:
+    0 1px 0 var(--background-modifier-border),
+    0 1px 2px rgba(0, 0, 0, 0.06);
+  transition:
+    transform 80ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link):hover:not(:disabled) {
+  background-color: var(--interactive-hover);
+  border-color: var(--background-modifier-border-hover);
+  transform: translateY(-1px);
+  box-shadow:
+    0 2px 0 var(--background-modifier-border),
+    0 3px 8px rgba(0, 0, 0, 0.1);
+}
+
+.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link):active:not(:disabled) {
+  transform: translateY(1px) scale(0.975);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.mse-hub-root button:not(.mse-file-chip):not(.mse-btn-link):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.mse-hub-root button.mod-cta {
+  border-color: transparent;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.18),
+    0 2px 6px rgba(var(--color-accent-rgb, 124, 58, 237), 0.25);
+}
+
+.mse-hub-root button.mod-cta:hover:not(:disabled) {
+  background-color: var(--interactive-accent-hover);
+  border-color: transparent;
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.2),
+    0 4px 12px rgba(var(--color-accent-rgb, 124, 58, 237), 0.32);
+}
+
+.mse-hub-root button.mod-cta:active:not(:disabled) {
+  transform: translateY(1px) scale(0.975);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
+.mse-hub-root button.is-busy,
+.mse-hub-root button:disabled {
+  opacity: 0.72;
+  cursor: progress;
+  transform: none;
+}
+
+.mse-hub-root button.is-feedback-ok {
+  border-color: rgba(var(--color-green-rgb, 34, 197, 94), 0.55);
+  background-color: rgba(var(--color-green-rgb, 34, 197, 94), 0.14);
+  color: var(--text-success, var(--color-green));
+  box-shadow: 0 0 0 2px rgba(var(--color-green-rgb, 34, 197, 94), 0.16);
+  animation: mse-btn-pop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.mse-hub-root button.mod-cta.is-feedback-ok {
+  border-color: rgba(var(--color-green-rgb, 34, 197, 94), 0.65);
+  background-color: var(--color-green, #22c55e);
+  color: #ffffff;
+}
+
+.mse-hub-root button.is-feedback-warn {
+  border-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.55);
+  background-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.14);
+  color: var(--text-warning, var(--color-orange));
+  box-shadow: 0 0 0 2px rgba(var(--color-orange-rgb, 245, 158, 11), 0.16);
+  animation: mse-btn-pop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.mse-btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.mse-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.mse-btn-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mse-btn-icon.is-spinning svg {
+  animation: mse-spin 0.7s linear infinite;
+}
+
+@keyframes mse-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mse-btn-pop {
+  0% {
+    transform: scale(0.96);
+  }
+  55% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 /* Badges & Tags */

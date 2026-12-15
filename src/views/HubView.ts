@@ -1,4 +1,4 @@
-import { ItemView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 import { formatNumber } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildFirstQuizPrompt } from "../templates/agentFiles";
@@ -17,6 +17,7 @@ export class HubView extends ItemView {
   private renderToken = 0;
   private allQuizzes: QuizFileEntry[] = [];
   private quizListEl: HTMLElement | null = null;
+  private feedbackTimers: number[] = [];
 
   constructor(leaf: WorkspaceLeaf, plugin: MdStudyEnginePlugin) {
     super(leaf);
@@ -40,10 +41,66 @@ export class HubView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.clearFeedbackTimers();
     this.contentEl.empty();
   }
 
-  async render(): Promise<void> {
+  private clearFeedbackTimers(): void {
+    for (const id of this.feedbackTimers) {
+      window.clearTimeout(id);
+    }
+    this.feedbackTimers = [];
+  }
+
+  private createIconButton(
+    parent: HTMLElement,
+    opts: {
+      icon: string;
+      text: string;
+      cls?: string;
+      title?: string;
+    },
+  ): { btn: HTMLButtonElement; iconEl: HTMLSpanElement; labelEl: HTMLSpanElement } {
+    const cls = ["mse-btn-with-icon", opts.cls ?? ""].filter(Boolean).join(" ");
+    const btn = parent.createEl("button", {
+      cls,
+      attr: {
+        type: "button",
+        ...(opts.title ? { title: opts.title, "aria-label": `${opts.text} — ${opts.title}` } : {}),
+      },
+    });
+    const iconEl = btn.createSpan({ cls: "mse-btn-icon" });
+    setIcon(iconEl, opts.icon);
+    const labelEl = btn.createSpan({ cls: "mse-btn-label", text: opts.text });
+    return { btn, iconEl, labelEl };
+  }
+
+  private flashButtonFeedback(
+    target: { btn: HTMLButtonElement; iconEl: HTMLSpanElement; labelEl: HTMLSpanElement },
+    opts: {
+      originalIcon: string;
+      originalText: string;
+      feedbackIcon: string;
+      feedbackText: string;
+      variant: "ok" | "warn";
+      durationMs?: number;
+    },
+  ): void {
+    const feedbackCls = opts.variant === "ok" ? "is-feedback-ok" : "is-feedback-warn";
+    target.btn.removeClass("is-feedback-ok", "is-feedback-warn");
+    target.btn.addClass(feedbackCls);
+    setIcon(target.iconEl, opts.feedbackIcon);
+    target.labelEl.setText(opts.feedbackText);
+
+    const timerId = window.setTimeout(() => {
+      target.btn.removeClass(feedbackCls);
+      setIcon(target.iconEl, opts.originalIcon);
+      target.labelEl.setText(opts.originalText);
+    }, opts.durationMs ?? 1600);
+    this.feedbackTimers.push(timerId);
+  }
+
+  async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
     const [quizzes, inProgress, recentSubmitted] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
@@ -54,6 +111,7 @@ export class HubView extends ItemView {
       return;
     }
 
+    this.clearFeedbackTimers();
     this.allQuizzes = quizzes;
     const status = this.plugin.vaultService.getAgentFilesStatus();
     const suggestedFolder = this.plugin.vaultService.detectSuggestedStudyFolder();
@@ -72,27 +130,89 @@ export class HubView extends ItemView {
 
     const headerActions = header.createDiv({ cls: "mse-btn-row" });
 
-    const validateBtn = headerActions.createEl("button", {
-      text: "Validate all",
+    const validateControl = this.createIconButton(headerActions, {
+      icon: "shield-check",
+      text: "Validate quizzes",
       cls: "mse-btn-sm",
+      title: "Check all quiz notes for format errors and duplicate IDs",
     });
-    validateBtn.addEventListener("click", () => {
-      void this.plugin.validateAllVaultQuizzes();
+    validateControl.btn.addEventListener("click", () => {
+      void (async () => {
+        validateControl.btn.disabled = true;
+        validateControl.btn.addClass("is-busy");
+        setIcon(validateControl.iconEl, "loader-2");
+        validateControl.iconEl.addClass("is-spinning");
+        try {
+          const result = await this.plugin.validateAllVaultQuizzes();
+          validateControl.iconEl.removeClass("is-spinning");
+          if (result.status === "valid") {
+            this.flashButtonFeedback(validateControl, {
+              originalIcon: "shield-check",
+              originalText: "Validate quizzes",
+              feedbackIcon: "check",
+              feedbackText: "All valid",
+              variant: "ok",
+            });
+          } else if (result.status === "issues") {
+            this.flashButtonFeedback(validateControl, {
+              originalIcon: "shield-check",
+              originalText: "Validate quizzes",
+              feedbackIcon: "alert-triangle",
+              feedbackText: `${result.issueCount} issue${result.issueCount === 1 ? "" : "s"}`,
+              variant: "warn",
+              durationMs: 2200,
+            });
+          } else {
+            this.flashButtonFeedback(validateControl, {
+              originalIcon: "shield-check",
+              originalText: "Validate quizzes",
+              feedbackIcon: "info",
+              feedbackText: "No quizzes",
+              variant: "warn",
+            });
+          }
+        } finally {
+          validateControl.iconEl.removeClass("is-spinning");
+          validateControl.btn.removeClass("is-busy");
+          validateControl.btn.disabled = false;
+        }
+      })();
     });
 
-    const refreshBtn = headerActions.createEl("button", {
+    const refreshControl = this.createIconButton(headerActions, {
+      icon: "refresh-cw",
       text: "Refresh",
       cls: "mse-btn-sm",
+      title: "Rescan vault for new or updated quizzes, sessions, and reviews",
     });
-    refreshBtn.addEventListener("click", () => {
-      void this.render();
+    refreshControl.btn.addEventListener("click", () => {
+      void (async () => {
+        refreshControl.btn.disabled = true;
+        refreshControl.btn.addClass("is-busy");
+        refreshControl.iconEl.addClass("is-spinning");
+        await this.render({ showRefreshedFeedback: true });
+      })();
     });
+    if (options?.showRefreshedFeedback) {
+      this.flashButtonFeedback(refreshControl, {
+        originalIcon: "refresh-cw",
+        originalText: "Refresh",
+        feedbackIcon: "check",
+        feedbackText: "Refreshed",
+        variant: "ok",
+      });
+      new Notice(
+        `Study hub refreshed — ${quizzes.length} quiz${quizzes.length === 1 ? "" : "zes"} found.`,
+      );
+    }
 
-    const settingsBtn = headerActions.createEl("button", {
+    const settingsControl = this.createIconButton(headerActions, {
+      icon: "settings",
       text: "Settings",
       cls: "mse-btn-sm",
+      title: "Open MD Study Engine settings",
     });
-    settingsBtn.addEventListener("click", () => {
+    settingsControl.btn.addEventListener("click", () => {
       this.plugin.openPluginSettings();
     });
 
@@ -268,16 +388,26 @@ export class HubView extends ItemView {
       })();
     });
 
-    const copyFirstPromptBtn = btnRow.createEl("button", {
-      text: "Copy prompt: Create quiz with AI agent",
+    const copyPromptText = "Copy prompt: Create quiz with AI agent";
+    const copyFirstPromptControl = this.createIconButton(btnRow, {
+      icon: "copy",
+      text: copyPromptText,
       cls: status.allReady ? "mod-cta" : "",
+      title: "Copy a ready-to-paste prompt for your AI agent to generate a quiz note",
     });
-    copyFirstPromptBtn.addEventListener("click", () => {
+    copyFirstPromptControl.btn.addEventListener("click", () => {
       void (async () => {
         const latestPaths = this.plugin.vaultService.getStudyPaths();
         const prompt = buildFirstQuizPrompt(latestPaths, this.plugin.settings.sessionStorageMode);
         await navigator.clipboard.writeText(prompt);
         new Notice("Agent quiz-creation prompt copied to clipboard.");
+        this.flashButtonFeedback(copyFirstPromptControl, {
+          originalIcon: "copy",
+          originalText: copyPromptText,
+          feedbackIcon: "check",
+          feedbackText: "Copied to clipboard",
+          variant: "ok",
+        });
       })();
     });
 

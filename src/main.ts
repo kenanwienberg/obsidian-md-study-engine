@@ -375,11 +375,15 @@ export default class MdStudyEnginePlugin extends Plugin {
     ).open();
   }
 
-  async validateAllVaultQuizzes(): Promise<void> {
+  async validateAllVaultQuizzes(): Promise<{
+    status: "empty" | "valid" | "issues";
+    quizCount: number;
+    issueCount: number;
+  }> {
     const { entries, duplicateErrors } = await this.vaultService.validateAllQuizzes();
     if (entries.length === 0) {
       new Notice("No quiz notes (exam: quiz) found in this vault.");
-      return;
+      return { status: "empty", quizCount: 0, issueCount: 0 };
     }
 
     const issueGroups: ValidationIssueGroup[] = [];
@@ -400,7 +404,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       new Notice(
         `All ${entries.length} quiz note${entries.length === 1 ? "" : "s"} valid (${totalQuestions} questions total).`,
       );
-      return;
+      return { status: "valid", quizCount: entries.length, issueCount: 0 };
     }
 
     const paths = this.vaultService.getStudyPaths();
@@ -411,6 +415,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       paths.formatFile,
       (targetFile, line) => this.openNoteForEditing(targetFile, line),
     ).open();
+    return { status: "issues", quizCount: entries.length, issueCount: issueGroups.length };
   }
 
   async copyGradingPromptForSession(sessionId: string, sessionFilePath: string): Promise<void> {
