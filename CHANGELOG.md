@@ -17,6 +17,7 @@ Fixes for the community directory review. No new features.
 - **Minimum Obsidian version is now 1.6.6** (needed for `FileManager.trashFile`). Older Obsidian versions keep getting 0.3.0.
 - **Signed build provenance:** releases attach GitHub artifact attestations for `main.js`, `manifest.json` and `styles.css`.
 - README explains why the plugin lists the notes in your vault and when it writes to the clipboard.
+- README no longer claims mobile support: it should work on mobile but has not been tested yet.
 
 ## [0.3.0] - 2026-12-15
 

@@ -32,7 +32,7 @@ Turn your lecture notes into mock exams. Get graded by your agent. Repeat what y
 - **Anki export via your agent:** The Study Hub copies a prompt that has your AI agent turn a set into an Anki text-import file (`exports/<quiz_id>-anki.txt`, Anki 2.1.54+). The plugin itself stays offline and needs no Anki add-on.
 - **Lightweight review view (live-updating):** Automatically detects matching `reviews/<session_id>.md` files (updating live as soon as your AI agent writes one) and displays overall assessment, combined MC + open-answer score, per-question points, error-type badges, feedback, and recommended next steps right alongside your answers.
 - **Strict validation + fix prompts:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**.
-- **Desktop & mobile compatible:** Pure TypeScript/Obsidian API — no Node.js or Electron dependencies.
+- **Mobile: should work, but not tested yet.** The plugin uses only the Obsidian API (no Node.js or Electron), so it installs on mobile, but so far it has only been tested on desktop.
 
 ## Privacy & Local-First Design
 
