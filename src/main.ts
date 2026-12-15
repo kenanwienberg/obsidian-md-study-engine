@@ -8,7 +8,7 @@ import {
 import { buildGradingPrompt } from "./templates/agentFiles";
 import { type QuizFileEntry, VaultService } from "./vaultService";
 import { AbortSessionModal } from "./views/AbortSessionModal";
-import { CustomExamModal } from "./views/CustomExamModal";
+import { CustomExamModal, type CustomExamPreset } from "./views/CustomExamModal";
 import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
 import { HubView, VIEW_TYPE_HUB } from "./views/HubView";
 import {
@@ -278,7 +278,7 @@ export default class MdStudyEnginePlugin extends Plugin {
     }).open();
   }
 
-  async openCustomExamMixer(): Promise<void> {
+  async openCustomExamMixer(preset?: CustomExamPreset): Promise<void> {
     const entries = await this.vaultService.discoverAllQuizzes();
     const hasValid = entries.some((e) => e.quiz !== null);
     if (!hasValid) {
@@ -291,7 +291,14 @@ export default class MdStudyEnginePlugin extends Plugin {
       this.vaultService.collectWeakQuestionIds(),
       this.vaultService.collectPracticedQuestionIds(),
     ]);
-    new CustomExamModal(this.app, this, entries, weakQuestionIds, practicedQuestionIds).open();
+    new CustomExamModal(
+      this.app,
+      this,
+      entries,
+      weakQuestionIds,
+      practicedQuestionIds,
+      preset,
+    ).open();
   }
 
   async startCustomExam(customQuiz: Quiz, sessionsDir: string): Promise<void> {

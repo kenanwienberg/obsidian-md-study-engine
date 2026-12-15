@@ -237,6 +237,7 @@
 .mse-hub-folder-summary {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 8px 10px;
   border-radius: var(--radius-m);
@@ -272,8 +273,10 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  flex: 1 1 auto;
-  min-width: 0;
+  /* Basis 0: the grey path shrinks (ellipsis) before the stats and buttons wrap. */
+  flex: 1 1 0;
+  min-width: 8em;
+  overflow: hidden;
 }
 
 .mse-hub-folder-name {
@@ -294,6 +297,15 @@
   font-size: var(--font-ui-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.mse-hub-folder-actions {
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.mse-hub-root .mse-hub-folder-actions button:disabled {
+  cursor: default;
 }
 
 .mse-hub-folder-group[open] > .mse-hub-cards {

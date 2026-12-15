@@ -26,6 +26,14 @@ interface ValidQuizEntry {
   readonly subjectKey: string;
 }
 
+/** Optional starting state, e.g. when opened from a subject row in the Study Hub. */
+export interface CustomExamPreset {
+  /** Subject key (`resolveQuizSubject().key`) whose sets start selected. */
+  readonly subjectKey?: string;
+  readonly onlyUnpracticed?: boolean;
+  readonly onlyMistakes?: boolean;
+}
+
 interface SubjectRowRefs {
   readonly group: SubjectGroup<ValidQuizEntry>;
   readonly input: HTMLInputElement;
@@ -77,6 +85,7 @@ export class CustomExamModal extends Modal {
     entries: readonly QuizFileEntry[],
     weakQuestionIds: ReadonlySet<string> = new Set(),
     practicedQuestionIds: ReadonlySet<string> = new Set(),
+    preset: CustomExamPreset = {},
   ) {
     super(app);
     this.plugin = plugin;
@@ -109,6 +118,9 @@ export class CustomExamModal extends Modal {
     this.subjectSelection = new SubjectSelection(
       new Map(this.subjectGroups.map((g) => [g.key, g.items.map((i) => i.quiz.quizId)])),
     );
+    if (preset.subjectKey) this.subjectSelection.setSubject(preset.subjectKey, true);
+    this.onlyUnpracticed = preset.onlyUnpracticed ?? false;
+    this.onlyMistakes = preset.onlyMistakes ?? false;
   }
 
   onOpen(): void {

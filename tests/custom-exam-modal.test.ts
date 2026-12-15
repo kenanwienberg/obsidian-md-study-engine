@@ -49,6 +49,7 @@ const BWL = "01 - Studium (DHBW)/4. Semester/BWL";
 function openModal(
   weakQuestionIds: ReadonlySet<string> = new Set(),
   practicedQuestionIds: ReadonlySet<string> = new Set(),
+  preset: ConstructorParameters<typeof CustomExamModal>[5] = {},
 ) {
   const plugin = {
     vaultService: { getCustomExamSessionsDir: () => "sessions" },
@@ -64,6 +65,7 @@ function openModal(
     entries,
     weakQuestionIds,
     practicedQuestionIds,
+    preset,
   );
   modal.open();
   const root = modal.contentEl;
@@ -89,6 +91,23 @@ function click(input: HTMLInputElement) {
 describe("CustomExamModal subject picker", () => {
   beforeEach(() => {
     document.body.replaceChildren();
+  });
+
+  it("can open with one subject and 'not practiced yet' preselected (Study Hub buttons)", () => {
+    const { root, subjectBoxes, quizBoxes, badge, startBtn } = openModal(
+      new Set(),
+      new Set(["wr-1-1"]),
+      { subjectKey: `folder:${WR}`, onlyUnpracticed: true },
+    );
+    // Subjects are sorted by name: BWL, Wirtschaftsrecht.
+    expect(subjectBoxes().map((b) => b.checked)).toEqual([false, true]);
+    expect(quizBoxes().map((b) => b.checked)).toEqual([false, true, true]);
+    const unpracticed = Array.from(root.querySelectorAll("label")).find((l) =>
+      l.textContent?.includes("haven't practiced yet"),
+    );
+    expect(unpracticed?.querySelector("input")?.checked).toBe(true);
+    expect(badge()).toMatch(/^2 matching questions/);
+    expect(startBtn()?.disabled).toBe(false);
   });
 
   it("opens with nothing selected", () => {

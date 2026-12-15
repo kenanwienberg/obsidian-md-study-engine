@@ -11,6 +11,8 @@ type HubOpts = {
   practiced?: string[];
 };
 
+const mixerCalls: unknown[] = [];
+
 function makePlugin(opts: HubOpts) {
   const paths = {
     studyFolder: "study",
@@ -26,6 +28,9 @@ function makePlugin(opts: HubOpts) {
   }));
   return {
     settings: { studyFolder: "study", sessionStorageMode: "central" },
+    openCustomExamMixer: async (preset?: unknown) => {
+      mixerCalls.push(preset);
+    },
     vaultService: {
       discoverAllQuizzes: async () => opts.entries ?? quizzes,
       discoverInProgressSessions: async () => [],
@@ -197,5 +202,25 @@ describe("HubView sets list", () => {
     list = groups(view.contentEl);
     expect(list).toHaveLength(2);
     expect(list.every((g) => !g.open)).toBe(true);
+  });
+
+  it("offers practice buttons per subject that open the mixer preselected", async () => {
+    mixerCalls.length = 0;
+    const { root } = await renderHub({ ...base, practiced: ["w1", "w2", "w3"] });
+    const [recht, wirtschaft] = groups(root);
+    const buttons = (g: HTMLElement) =>
+      Array.from(g.querySelectorAll<HTMLButtonElement>(".mse-hub-folder-actions button"));
+    expect(buttons(recht!).map((b) => b.textContent)).toEqual(["Not practiced yet", "Mixed exam"]);
+
+    buttons(recht!)[1]!.click();
+    buttons(recht!)[0]!.click();
+    expect(mixerCalls).toEqual([
+      { subjectKey: "folder:Uni/3. Semester/IT-Recht" },
+      { subjectKey: "folder:Uni/3. Semester/IT-Recht", onlyUnpracticed: true },
+    ]);
+    // Clicking a button does not toggle the group.
+    expect(recht!.open).toBe(false);
+    // Everything practiced: "Not practiced yet" is disabled.
+    expect(buttons(wirtschaft!)[0]!.disabled).toBe(true);
   });
 });
