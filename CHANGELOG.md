@@ -4,6 +4,12 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 
 ## [Unreleased]
 
+### Added
+- **Material covered:** Every set in the Study Hub and in the exam mixer shows how many of its questions you have already answered in a submitted session (e.g. `5/7 practiced`, set runs and mixed exams alike). A new mixer toggle, **Only material I haven't practiced yet**, draws only those questions; together with **Repeat mistakes** it draws everything still open. Derived from your session notes, no extra state file. Deleting a session makes its questions count as not practiced again.
+
+### Changed
+- **Faster history scans:** Session and review notes are parsed once and kept in memory until the file changes (checked by modification time and size), so the Study Hub, note banners and the mixer no longer re-parse every session on each refresh. Reviews outside the default folder are found through one index per scan instead of a vault-wide search per session. Nothing is written to disk. Measured on a synthetic vault with 1000 sessions and 3000 other notes: about 460 ms for the first scan, about 30 ms for each scan after that.
+
 ### Fixed
 - **Custom mixed exam dialog stayed half-rendered in 0.2.6-beta.2:** the match count, tag list and pool summary stayed empty because a field named `selection` clashed with a property Obsidian's `Modal` sets when it opens. Renamed; the test stand-in now mimics that behavior.
 - **Custom mixed exam starts with nothing selected:** Previously every quiz in the vault was pre-selected when the dialog opened.

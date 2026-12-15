@@ -46,7 +46,10 @@ function entry(quiz: Quiz) {
 const WR = "01 - Studium (DHBW)/4. Semester/Wirtschaftsrecht";
 const BWL = "01 - Studium (DHBW)/4. Semester/BWL";
 
-function openModal(weakQuestionIds: ReadonlySet<string> = new Set()) {
+function openModal(
+  weakQuestionIds: ReadonlySet<string> = new Set(),
+  practicedQuestionIds: ReadonlySet<string> = new Set(),
+) {
   const plugin = {
     vaultService: { getCustomExamSessionsDir: () => "sessions" },
   };
@@ -55,7 +58,13 @@ function openModal(weakQuestionIds: ReadonlySet<string> = new Set()) {
     entry(makeQuiz("wr-2", `${WR}/quizzes/wr-2.md`, "WR 2. Vorlesung", [5])),
     entry(makeQuiz("bwl-1", `${BWL}/quizzes/bwl-1.md`, "BWL 1", [4])),
   ];
-  const modal = new CustomExamModal({} as never, plugin as never, entries, weakQuestionIds);
+  const modal = new CustomExamModal(
+    {} as never,
+    plugin as never,
+    entries,
+    weakQuestionIds,
+    practicedQuestionIds,
+  );
   modal.open();
   const root = modal.contentEl;
   const subjectBoxes = () =>
@@ -103,14 +112,14 @@ describe("CustomExamModal subject picker", () => {
 
   it("shows only question counts in the list and offers 10/20/40 pt presets", () => {
     const { root } = openModal();
-    const counts = Array.from(root.querySelectorAll(".mse-mixer-quiz-row .mse-muted")).map(
+    const counts = Array.from(root.querySelectorAll(".mse-mixer-quiz-row .mse-mixer-count")).map(
       (e) => e.textContent,
     );
     expect(counts).toEqual(["1 q", "2 q", "1 q"]);
     const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
       (e) => e.textContent,
     );
-    expect(summaries).toEqual(["1 q", "3 q"]);
+    expect(summaries).toEqual(["1 q · 0/1 practiced", "3 q · 0/3 practiced"]);
     const labels = Array.from(root.querySelectorAll("button")).map((b) => b.textContent);
     expect(labels).toContain("10 pts");
     expect(labels).toContain("20 pts");
@@ -151,7 +160,7 @@ describe("CustomExamModal subject picker", () => {
     const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
       (e) => e.textContent,
     );
-    expect(summaries[1]).toBe("2 of 3 q");
+    expect(summaries[1]).toBe("2 of 3 q · 0/3 practiced");
 
     const clearBtn = Array.from(root.querySelectorAll("button")).find(
       (b) => b.textContent === "Clear",
@@ -175,11 +184,36 @@ describe("CustomExamModal repeat mistakes", () => {
     expect(toggle).toBeTruthy();
     click(toggle!);
     expect(badge()).toContain("1 matching question ");
-    expect(root.textContent).toContain("1 question to repeat in the selected sets");
+    expect(root.textContent).toContain("In the selected sets: 1 question to repeat");
   });
 
   it("explains when there is nothing to repeat yet", () => {
     const { root } = openModal();
     expect(root.textContent).toContain("Nothing to repeat yet");
+  });
+});
+
+describe("CustomExamModal material covered", () => {
+  it("shows practiced/total per set and per subject", () => {
+    const { root } = openModal(new Set(), new Set(["wr-1-1", "wr-1-2", "bwl-1-1"]));
+    const coverage = Array.from(root.querySelectorAll(".mse-mixer-coverage")).map(
+      (el) => el.textContent,
+    );
+    expect(coverage).toEqual(["all practiced", "all practiced", "0/1 practiced"]);
+    const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
+      (el) => el.textContent,
+    );
+    expect(summaries).toEqual(["1 q · all practiced", "3 q · 2/3 practiced"]);
+  });
+
+  it("restricts the pool to material not practiced yet", () => {
+    const { root, subjectBoxes, badge } = openModal(new Set(), new Set(["wr-1-1", "wr-1-2"]));
+    click(subjectBoxes()[1]!); // Wirtschaftsrecht
+    const toggle = Array.from(root.querySelectorAll<HTMLLabelElement>("label.mse-chip-toggle"))
+      .find((l) => l.textContent?.includes("haven't practiced"))
+      ?.querySelector("input");
+    click(toggle!);
+    expect(badge()).toContain("1 matching question ");
+    expect(root.textContent).toContain("0 questions to repeat, 1 not practiced yet");
   });
 });

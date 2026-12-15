@@ -100,3 +100,9 @@ export class Notice {
 
 export class TFile {}
 export class TFolder {}
+
+/** Simplified `normalizePath`: forward slashes, no duplicate/leading/trailing slashes. */
+export function normalizePath(path: string): string {
+  const cleaned = path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+  return cleaned === "" ? "/" : cleaned;
+}
