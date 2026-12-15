@@ -1,0 +1,471 @@
+import { ItemView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
+import { formatNumber } from "../formats";
+import type MdStudyEnginePlugin from "../main";
+import { buildFirstQuizPrompt } from "../templates/agentFiles";
+import type { QuizFileEntry, SessionFileEntry } from "../vaultService";
+import { ValidationModal } from "./ValidationModal";
+
+export const VIEW_TYPE_HUB = "md-study-engine-hub-view";
+
+export class HubView extends ItemView {
+  private readonly plugin: MdStudyEnginePlugin;
+  private filterQuery = "";
+  private renderToken = 0;
+  private allQuizzes: QuizFileEntry[] = [];
+  private quizListEl: HTMLElement | null = null;
+
+  constructor(leaf: WorkspaceLeaf, plugin: MdStudyEnginePlugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+
+  getViewType(): string {
+    return VIEW_TYPE_HUB;
+  }
+
+  getDisplayText(): string {
+    return "MD Study Engine";
+  }
+
+  getIcon(): string {
+    return "graduation-cap";
+  }
+
+  async onOpen(): Promise<void> {
+    await this.render();
+  }
+
+  async onClose(): Promise<void> {
+    this.contentEl.empty();
+  }
+
+  async render(): Promise<void> {
+    const token = ++this.renderToken;
+    const [quizzes, inProgress] = await Promise.all([
+      this.plugin.vaultService.discoverAllQuizzes(),
+      this.plugin.vaultService.discoverInProgressSessions(),
+    ]);
+    if (token !== this.renderToken) {
+      return;
+    }
+
+    this.allQuizzes = quizzes;
+    const status = this.plugin.vaultService.getAgentFilesStatus();
+    const suggestedFolder = this.plugin.vaultService.detectSuggestedStudyFolder();
+
+    this.contentEl.empty();
+    const container = this.contentEl.createDiv({ cls: "mse-exam-container mse-hub-root" });
+
+    // Top Hero Header
+    const header = container.createDiv({ cls: "mse-hub-header" });
+    const titleBlock = header.createDiv();
+    titleBlock.createEl("h1", { cls: "mse-hub-title", text: "MD Study Engine" });
+    titleBlock.createDiv({
+      cls: "mse-muted",
+      text: "Agent-first Markdown mock exams natively inside Obsidian — zero server, zero lock-in.",
+    });
+
+    const headerActions = header.createDiv({ cls: "mse-btn-row" });
+
+    const validateBtn = headerActions.createEl("button", {
+      text: "Validate all",
+      cls: "mse-btn-sm",
+    });
+    validateBtn.addEventListener("click", () => {
+      void this.plugin.validateAllVaultQuizzes();
+    });
+
+    const refreshBtn = headerActions.createEl("button", {
+      text: "Refresh",
+      cls: "mse-btn-sm",
+    });
+    refreshBtn.addEventListener("click", () => {
+      void this.render();
+    });
+
+    const settingsBtn = headerActions.createEl("button", {
+      text: "Settings",
+      cls: "mse-btn-sm",
+    });
+    settingsBtn.addEventListener("click", () => {
+      this.plugin.openPluginSettings();
+    });
+
+    // Auto-detect banner if another folder in the vault already holds quizzes/quizze
+    if (suggestedFolder !== null) {
+      const detectBanner = container.createDiv({ cls: "mse-alert mse-alert-info mse-hub-detect" });
+      const detectText = detectBanner.createDiv();
+      detectText.createEl("strong", { text: "Existing study folder detected: " });
+      detectText.createEl("code", { text: suggestedFolder || "/" });
+      detectText.createEl("p", {
+        cls: "mse-muted",
+        text: "Switch your Study folder setting to reuse your existing quizzes, sessions, and error types without creating duplicate folders.",
+      });
+
+      const useBtn = detectBanner.createEl("button", {
+        text: `Use "${suggestedFolder}"`,
+        cls: "mod-cta mse-btn-sm",
+      });
+      useBtn.addEventListener("click", async () => {
+        this.plugin.settings.studyFolder = suggestedFolder;
+        await this.plugin.saveSettings();
+        new Notice(`Study folder set to "${suggestedFolder}".`);
+        await this.render();
+      });
+    }
+
+    // How It Works & Agent Setup (expanded automatically until setup + quizzes are in place)
+    const needsOnboarding = !status.allReady || quizzes.length === 0;
+    const guideDetails = container.createEl("details", { cls: "mse-hub-guide" });
+    guideDetails.open = needsOnboarding;
+
+    const guideSummary = guideDetails.createEl("summary", { cls: "mse-hub-guide-summary" });
+    const summaryLeft = guideSummary.createSpan({ cls: "mse-hub-guide-summary-left" });
+    summaryLeft.createSpan({ text: "How it works & AI Agent Setup" });
+    if (status.allReady) {
+      summaryLeft.createSpan({ cls: "mse-badge mse-badge-ok", text: "Agent files ready" });
+    } else {
+      summaryLeft.createSpan({ cls: "mse-badge mse-badge-warn", text: "Setup recommended" });
+    }
+
+    const guideBody = guideDetails.createDiv({ cls: "mse-hub-guide-body" });
+
+    // 3-step visual workflow cards
+    const stepsGrid = guideBody.createDiv({ cls: "mse-steps-grid" });
+    const steps: Array<{ num: string; title: string; body: string }> = [
+      {
+        num: "Step 1",
+        title: "Your AI agent builds quizzes",
+        body: "Point Claude Code, Cowork, Antigravity, Codex, or Cursor to AGENTS.md & FORMAT.md to generate exam notes directly from your lecture slides and notes.",
+      },
+      {
+        num: "Step 2",
+        title: "Take exams distraction-free",
+        body: "Open any quiz note (spoiler-free cover!) or launch from below. Solutions stay hidden while you work with shuffled MC, free-text, own-words flashcards, timer & autosave.",
+      },
+      {
+        num: "Step 3",
+        title: "Your AI agent grades & coaches",
+        body: "Submit to auto-grade MC and write a structured Markdown report in sessions/. Copy the 1-click grading prompt so your agent grades open answers into reviews/.",
+      },
+    ];
+
+    for (const step of steps) {
+      const card = stepsGrid.createDiv({ cls: "mse-step-card" });
+      card.createSpan({ cls: "mse-badge mse-badge-accent", text: step.num });
+      card.createEl("h3", { cls: "mse-step-title", text: step.title });
+      card.createEl("p", { cls: "mse-muted mse-step-desc", text: step.body });
+    }
+
+    // Inline Study Folder & Agent Files control panel
+    const setupPanel = guideBody.createDiv({ cls: "mse-setup-panel" });
+
+    const folderRow = setupPanel.createDiv({ cls: "mse-setup-folder-row" });
+    const folderLabelWrap = folderRow.createDiv({ cls: "mse-setup-folder-label" });
+    folderLabelWrap.createEl("strong", { text: "Study folder" });
+    folderLabelWrap.createDiv({
+      cls: "mse-muted",
+      text: `Saves sessions to "${status.paths.sessionsDir}/" · agent files live here`,
+    });
+
+    const folderInputGroup = folderRow.createDiv({ cls: "mse-setup-folder-controls" });
+    const folderInput = folderInputGroup.createEl("input", {
+      attr: {
+        type: "text",
+        placeholder: "md-study-engine",
+        "aria-label": "Study folder path",
+      },
+      cls: "mse-setup-input",
+    });
+    folderInput.value = this.plugin.settings.studyFolder;
+
+    const saveFolderBtn = folderInputGroup.createEl("button", {
+      text: "Apply",
+      cls: "mse-btn-sm",
+    });
+    const applyFolder = async (): Promise<void> => {
+      const next = folderInput.value.trim();
+      this.plugin.settings.studyFolder = next;
+      await this.plugin.saveSettings();
+      new Notice(`Study folder updated to "${next || "/"}".`);
+      await this.render();
+    };
+    saveFolderBtn.addEventListener("click", () => void applyFolder());
+    folderInput.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        void applyFolder();
+      }
+    });
+
+    // Agent file readiness chips (clickable when file exists!)
+    const filesRow = setupPanel.createDiv({ cls: "mse-setup-files-row" });
+    const fileChecks: Array<{ label: string; path: string; exists: boolean }> = [
+      { label: "FORMAT.md", path: status.paths.formatFile, exists: status.hasFormatMd },
+      { label: "AGENTS.md", path: status.paths.agentsFile, exists: status.hasAgentsMd },
+      {
+        label: status.paths.errorTypesFile.split("/").pop() ?? "error-types.md",
+        path: status.paths.errorTypesFile,
+        exists: status.hasErrorTypes,
+      },
+    ];
+
+    for (const item of fileChecks) {
+      const chip = filesRow.createEl("button", {
+        cls: item.exists ? "mse-file-chip is-ready" : "mse-file-chip is-missing",
+        attr: {
+          type: "button",
+          title: item.exists ? `Open ${item.path}` : `Will be created at ${item.path}`,
+        },
+      });
+      chip.createSpan({ text: item.exists ? "✓ " : "○ " });
+      chip.createSpan({ text: item.label });
+      if (item.exists) {
+        chip.addEventListener("click", async () => {
+          const file = this.app.vault.getAbstractFileByPath(item.path);
+          if (file instanceof TFile) {
+            await this.app.workspace.getLeaf("tab").openFile(file);
+          }
+        });
+      }
+    }
+
+    // Starter quiz toggle + initialize / copy prompt buttons
+    const actionsRow = setupPanel.createDiv({ cls: "mse-setup-actions-row" });
+
+    const starterLabel = actionsRow.createEl("label", { cls: "mse-chip-toggle" });
+    const starterCheck = starterLabel.createEl("input", { attr: { type: "checkbox" } });
+    starterCheck.checked = quizzes.length === 0;
+    starterLabel.createSpan({ text: "Include 3-question Quick Start Demo quiz" });
+
+    const btnRow = actionsRow.createDiv({ cls: "mse-btn-row" });
+
+    const initBtn = btnRow.createEl("button", {
+      text: status.allReady
+        ? "Create missing files / demo quiz"
+        : "Initialize study folder & agent files",
+      cls: status.allReady ? "" : "mod-cta",
+    });
+    initBtn.addEventListener("click", async () => {
+      const result = await this.plugin.vaultService.initializeAgentFiles({
+        includeStarterQuiz: starterCheck.checked,
+      });
+      if (result.created.length === 0) {
+        new Notice("All study folders and agent files already exist.");
+      } else {
+        new Notice(
+          `Initialized ${result.created.length} item(s) in "${result.studyFolder || "/"}".`,
+        );
+      }
+      await this.render();
+    });
+
+    const copyFirstPromptBtn = btnRow.createEl("button", {
+      text: "Copy prompt: Create quiz with AI agent",
+      cls: status.allReady ? "mod-cta" : "",
+    });
+    copyFirstPromptBtn.addEventListener("click", async () => {
+      const latestPaths = this.plugin.vaultService.getStudyPaths();
+      const prompt = buildFirstQuizPrompt(latestPaths);
+      await navigator.clipboard.writeText(prompt);
+      new Notice("Agent quiz-creation prompt copied to clipboard.");
+    });
+
+    // Section: In-Progress Sessions
+    if (inProgress.length > 0) {
+      this.renderInProgressSection(container, inProgress);
+    }
+
+    // Section: Vault Quizzes
+    const quizzesSection = container.createDiv({ cls: "mse-hub-section" });
+    const quizzesHead = quizzesSection.createDiv({ cls: "mse-hub-section-head" });
+
+    const totalQuestions = quizzes.reduce((sum, q) => sum + (q.quiz?.questions.length ?? 0), 0);
+    const leftTitle = quizzesHead.createDiv({ cls: "mse-hub-section-title-wrap" });
+    leftTitle.createEl("h2", { cls: "mse-hub-section-title", text: "Quizzes in vault" });
+    leftTitle.createSpan({
+      cls: "mse-badge",
+      text: `${quizzes.length} quiz${quizzes.length === 1 ? "" : "zes"} · ${totalQuestions} questions`,
+    });
+
+    const filterInput = quizzesHead.createEl("input", {
+      attr: {
+        type: "search",
+        placeholder: "Filter by title, folder, or tag…",
+        "aria-label": "Filter quizzes",
+      },
+      cls: "mse-hub-search",
+    });
+    filterInput.value = this.filterQuery;
+    filterInput.addEventListener("input", () => {
+      this.filterQuery = filterInput.value;
+      this.renderQuizList();
+    });
+
+    this.quizListEl = quizzesSection.createDiv({ cls: "mse-hub-quiz-list" });
+    this.renderQuizList();
+  }
+
+  private renderInProgressSection(
+    container: HTMLElement,
+    sessions: readonly SessionFileEntry[],
+  ): void {
+    const section = container.createDiv({ cls: "mse-hub-section" });
+    const head = section.createDiv({ cls: "mse-hub-section-head" });
+    const titleWrap = head.createDiv({ cls: "mse-hub-section-title-wrap" });
+    titleWrap.createEl("h2", { cls: "mse-hub-section-title", text: "In-progress exams" });
+    titleWrap.createSpan({ cls: "mse-badge mse-badge-warn", text: String(sessions.length) });
+
+    const grid = section.createDiv({ cls: "mse-hub-cards" });
+    for (const entry of sessions) {
+      if (!entry.session) continue;
+      const s = entry.session;
+      const answered = s.answers.filter((a) =>
+        a.type === "mc"
+          ? a.selected.length > 0
+          : a.answerText !== null && a.answerText.trim() !== "",
+      ).length;
+
+      const card = grid.createDiv({ cls: "mse-hub-card mse-hub-card-resume" });
+      const info = card.createDiv({ cls: "mse-hub-card-info" });
+      info.createDiv({ cls: "mse-hub-card-title", text: s.quizTitle });
+      const elapsedS = s.durationS ?? 0;
+      const meta = [
+        `${answered} / ${s.answers.length} answered`,
+        `${Math.floor(elapsedS / 60)}m ${elapsedS % 60}s elapsed`,
+        s.sessionId,
+      ].join(" · ");
+      info.createDiv({ cls: "mse-muted", text: meta });
+
+      const btn = card.createEl("button", { text: "Resume", cls: "mod-cta mse-btn-sm" });
+      btn.addEventListener("click", () => {
+        void this.plugin.openSessionFileInExamView(entry.file);
+      });
+    }
+  }
+
+  private renderQuizList(): void {
+    if (!this.quizListEl) {
+      return;
+    }
+    this.quizListEl.empty();
+
+    if (this.allQuizzes.length === 0) {
+      const empty = this.quizListEl.createDiv({ cls: "mse-hub-empty" });
+      empty.createEl("p", {
+        text: "No quiz notes (`exam: quiz`) found in this vault yet.",
+      });
+      empty.createEl("p", {
+        cls: "mse-muted",
+        text: "Click 'Initialize study folder & agent files' above (with the Quick Start Demo quiz checked) to try an exam right away, or copy the AI agent prompt to generate one from your notes.",
+      });
+      return;
+    }
+
+    const q = this.filterQuery.trim().toLowerCase();
+    const filtered = this.allQuizzes.filter((entry) => {
+      if (!q) return true;
+      const haystack = [
+        entry.file.path,
+        entry.folder,
+        entry.quiz?.title ?? entry.file.basename,
+        entry.quiz?.quizId ?? "",
+        ...(entry.quiz?.tags ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+
+    if (filtered.length === 0) {
+      this.quizListEl.createDiv({
+        cls: "mse-muted mse-hub-empty",
+        text: `No quizzes match "${this.filterQuery}".`,
+      });
+      return;
+    }
+
+    // Group quizzes cleanly by parent folder
+    const groups = new Map<string, QuizFileEntry[]>();
+    for (const entry of filtered) {
+      const key = entry.folder || "/";
+      const arr = groups.get(key);
+      if (arr) {
+        arr.push(entry);
+      } else {
+        groups.set(key, [entry]);
+      }
+    }
+
+    for (const [folder, items] of groups.entries()) {
+      const groupWrap = this.quizListEl.createDiv({ cls: "mse-hub-folder-group" });
+      groupWrap.createDiv({ cls: "mse-hub-folder-label", text: folder });
+
+      const cardsWrap = groupWrap.createDiv({ cls: "mse-hub-cards" });
+      for (const entry of items) {
+        const card = cardsWrap.createDiv({ cls: "mse-hub-card" });
+        const info = card.createDiv({ cls: "mse-hub-card-info" });
+
+        if (entry.quiz) {
+          info.createDiv({ cls: "mse-hub-card-title", text: entry.quiz.title });
+
+          const metaRow = info.createDiv({ cls: "mse-hub-card-meta" });
+          const totalPts = entry.quiz.questions.reduce((sum, item) => sum + item.points, 0);
+          const countText = `${entry.quiz.questions.length} question${entry.quiz.questions.length === 1 ? "" : "s"}`;
+          const metaParts = [countText, `${formatNumber(totalPts)} pts`];
+          if (entry.quiz.timeMin !== null) {
+            metaParts.push(`${entry.quiz.timeMin} min`);
+          }
+          metaRow.createSpan({ cls: "mse-muted", text: metaParts.join(" · ") });
+
+          if (entry.quiz.tags.length > 0) {
+            const tagsWrap = metaRow.createSpan({ cls: "mse-picker-tags" });
+            for (const tag of entry.quiz.tags.slice(0, 5)) {
+              tagsWrap.createSpan({ cls: "mse-tag", text: tag });
+            }
+          }
+
+          const actions = card.createDiv({ cls: "mse-btn-row" });
+          const openBtn = actions.createEl("button", {
+            text: "Open",
+            cls: "mse-btn-sm",
+            attr: { title: "Open quiz note" },
+          });
+          openBtn.addEventListener("click", async () => {
+            await this.app.workspace.getLeaf("tab").openFile(entry.file);
+          });
+
+          const startBtn = actions.createEl("button", {
+            text: "Start exam",
+            cls: "mod-cta mse-btn-sm",
+          });
+          startBtn.addEventListener("click", () => {
+            void this.plugin.startNewExamFromQuizFile(entry.file);
+          });
+        } else {
+          card.addClass("mse-hub-card-error");
+          info.createDiv({ cls: "mse-hub-card-title", text: entry.file.basename });
+          info.createDiv({
+            cls: "mse-muted",
+            text: `${entry.errors.length} format error${entry.errors.length === 1 ? "" : "s"} · ${entry.errors[0]?.message ?? ""}`,
+          });
+
+          const actions = card.createDiv({ cls: "mse-btn-row" });
+          const fixBtn = actions.createEl("button", {
+            text: "Inspect / Fix",
+            cls: "mse-btn-sm",
+          });
+          fixBtn.addEventListener("click", () => {
+            const paths = this.plugin.vaultService.getStudyPaths();
+            new ValidationModal(
+              this.app,
+              "Quiz validation errors",
+              [{ filePath: entry.file.path, file: entry.file, errors: entry.errors }],
+              paths.formatFile,
+              (targetFile, line) => this.plugin.openNoteForEditing(targetFile, line),
+            ).open();
+          });
+        }
+      }
+    }
+  }
+}

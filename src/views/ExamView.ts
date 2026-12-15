@@ -296,10 +296,15 @@ export class ExamView extends ItemView {
     wrap.createEl("h2", { text: "MD Study Engine" });
     wrap.createEl("p", {
       cls: "mse-muted",
-      text: "Open a quiz note or use the quiz picker to start a distraction-free mock exam.",
+      text: "Open the Study Hub or choose a quiz note to start a distraction-free mock exam.",
     });
-    const btn = wrap.createEl("button", { text: "Choose a quiz", cls: "mod-cta" });
-    btn.addEventListener("click", () => {
+    const btns = wrap.createDiv({ cls: "mse-btn-row mse-empty-actions" });
+    const hubBtn = btns.createEl("button", { text: "Open Study Hub", cls: "mod-cta" });
+    hubBtn.addEventListener("click", () => {
+      void this.plugin.openHubView();
+    });
+    const pickBtn = btns.createEl("button", { text: "Quick quiz picker" });
+    pickBtn.addEventListener("click", () => {
       void this.plugin.openQuizPicker();
     });
   }
@@ -853,6 +858,7 @@ export class ExamView extends ItemView {
 
     await this.renderCurrentMode();
     this.plugin.refreshActiveBanner();
+    this.plugin.refreshOpenHubViews();
   }
 
   private handleKeydown(evt: KeyboardEvent): void {

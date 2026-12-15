@@ -64,6 +64,74 @@ export function resolveStudyLayout(
   };
 }
 
+/**
+ * Detect an existing study folder in the vault (e.g. "01 - Studium (DHBW)/Lern-App")
+ * by looking for folders containing quizzes/quizze, sessions/sitzungen, or FORMAT.md.
+ * Pure helper so it can be unit-tested directly.
+ */
+export function detectExistingStudyFolder(
+  folderPaths: readonly string[],
+  currentStudyFolder: string,
+): string | null {
+  const normalizedCurrent = joinVaultPath(currentStudyFolder);
+  const scores = new Map<string, number>();
+
+  const addScore = (parent: string, weight: number): void => {
+    scores.set(parent, (scores.get(parent) ?? 0) + weight);
+  };
+
+  for (const raw of folderPaths) {
+    const norm = joinVaultPath(raw);
+    if (!norm) continue;
+    const parts = norm.split("/");
+    const leaf = parts[parts.length - 1]!.toLowerCase();
+    const parent = parts.slice(0, -1).join("/");
+
+    if (leaf === "quizzes" || leaf === "quizze") {
+      addScore(parent, 4);
+    } else if (leaf === "sessions" || leaf === "sitzungen") {
+      addScore(parent, 3);
+    } else if (leaf === "reviews" || leaf === "bewertungen") {
+      addScore(parent, 2);
+    }
+  }
+
+  let bestFolder: string | null = null;
+  let bestScore = 0;
+
+  for (const [folder, score] of scores.entries()) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestFolder = folder;
+    } else if (score === bestScore && bestFolder !== null) {
+      // Prefer non-root and shorter paths deterministically
+      if (folder !== "" && bestFolder === "") {
+        bestFolder = folder;
+      } else if (folder.length < bestFolder.length) {
+        bestFolder = folder;
+      }
+    }
+  }
+
+  if (bestFolder === null || bestScore < 4) {
+    return null;
+  }
+  if (bestFolder === normalizedCurrent) {
+    return null;
+  }
+  return bestFolder;
+}
+
+/** Build a ready-to-paste prompt telling the user's AI agent how to create their first mock exam. */
+export function buildFirstQuizPrompt(paths: StudyPaths): string {
+  return [
+    `Read \`${paths.agentsFile}\` and \`${paths.formatFile}\` first.`,
+    `Create a balanced mock exam (\`exam: quiz\`, \`format: 1\`) from my lecture notes with a mix of \`mc\` (single & multi-select), \`free\` (with \`points\` and \`### Rubric\`), and \`card\` (answered in my own words) questions.`,
+    `Save the new quiz under \`${paths.quizzesDir}/<subject>/<quiz-id>.md\` using globally unique \`quiz_id\` and \`question_id\` values (\`a-z0-9-\`), and double-check all \`###\` section headings against \`${paths.formatFile}\`.`,
+    "Ask me which lecture notes or topic I want to study first if I haven't attached or named them yet.",
+  ].join("\n\n");
+}
+
 /** Build a ready-to-paste grading prompt tailored to the vault's resolved paths. */
 export function buildGradingPrompt(
   sessionId: string,
@@ -96,6 +164,61 @@ export function buildFixQuizPrompt(
     "Preserve all existing question content and IDs (unless an ID is invalid or duplicated), and make sure every `###` subsection name and question property matches the specification.",
   ].join("\n");
 }
+
+export const STARTER_DEMO_QUIZ_MD = `---
+exam: quiz
+format: 1
+quiz_id: md-study-engine-starter
+title: MD Study Engine – Quick Start Demo
+tags: [demo, onboarding]
+time_min: 5
+---
+
+# MD Study Engine – Quick Start Demo
+
+## md-study-engine-starter-001 – Division of Labor
+- type: mc
+- tags: workflow
+- reference: AGENTS.md
+
+### Question
+In an **agent-first** MD Study Engine workflow, which tasks are handled directly by the Obsidian plugin? *(Multiple answers correct.)*
+
+### Options
+- [x] Rendering mock exams distraction-free without spoiling solutions
+- [x] Shuffling multiple-choice options, running the timer, and autosaving to \`sessions/\`
+- [ ] Generating quizzes from your lecture PDFs with an embedded API key
+- [x] Auto-grading multiple-choice answers and generating a 1-click grading prompt for your AI agent
+
+### Explanation
+The Obsidian plugin stays lean and local-first: it handles exam focus, spoiler protection, MC auto-grading, and lossless Markdown session reports. Your AI agent handles quiz generation and open-ended grading.
+
+## md-study-engine-starter-002 – Why Plain Markdown?
+- type: free
+- points: 2
+- tags: workflow
+
+### Question
+Name **two advantages** of storing quizzes, sessions, and reviews as plain Markdown files inside your Obsidian vault instead of a proprietary database.
+
+### Solution
+1. **Direct AI agent compatibility:** Any coding agent (Claude Code, Cowork, Antigravity, Codex, Cursor) can read notes and write quizzes/reviews without custom APIs or exports.
+2. **Zero lock-in & seamless sync:** Files remain human-readable forever and sync cleanly via Obsidian Sync, Git, iCloud, or Google Drive.
+
+### Rubric
+- 1 pt: Mentions seamless AI agent / LLM interoperability on plain files
+- 1 pt: Mentions portability, readability, version control, or vault sync without lock-in
+
+## md-study-engine-starter-003 – Own-Words Flashcards
+- type: card
+- tags: workflow
+
+### Question
+Explain in **your own words** how \`type: card\` questions work in Exam Mode.
+
+### Solution
+Instead of passive flipping, \`type: card\` prompts you to type an explanation in your own words while the solution stays hidden; after submission, your AI agent can grade your phrasing against the reference solution.
+`;
 
 export const STARTER_ERROR_TYPES_MD = `---
 exam: error_types

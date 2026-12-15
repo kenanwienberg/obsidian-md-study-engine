@@ -2,22 +2,24 @@
 
 An **agent-first**, local-first Markdown mock exam engine natively inside Obsidian — zero Python, zero local server, zero mandatory API keys.
 
-## Philosophy
+## How It Works (3-Step Loop)
 
-- **Obsidian + MD Study Engine** handles what plain Markdown notes and LLMs cannot do: rendering quizzes distraction-free without spoilers, shuffling multiple-choice options, running a timer, autosaving answers directly to your vault, and producing deterministic Markdown session reports (`sessions/<id>.md`).
-- **Your AI coding agent** (Claude Code, Cowork, Antigravity, Codex, Cursor, etc.) handles everything it excels at: generating mock exams from your lecture notes, grading open-ended free-text and own-words flashcard responses (`reviews/<id>.md`), and building targeted follow-up drills.
+1. **Your AI Agent creates mock exams (`quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the embedded `AGENTS.md` and `FORMAT.md` so it generates quizzes directly from your lecture notes.
+2. **Take exams distraction-free in Obsidian (`sessions/*.md`):** Quiz notes open behind a **spoiler-free cover** so answer keys and solutions are never accidentally revealed. Launch into `ExamView` with MC shuffling, multi-select, free-text, own-words flashcards, timer, keyboard shortcuts, and vault autosave.
+3. **Your AI Agent grades & coaches (`reviews/*.md`):** Submitting auto-grades MC with a clear visual diff and gives you a **1-click grading prompt** pointing your agent to your session file, `error-types.md`, and `FORMAT.md`.
 
-## V1 Features
+## Features
 
-- **Vault-wide quiz discovery:** Recognizes any note with `exam: quiz` (and legacy `lernapp: quiz`) frontmatter.
-- **One-click launch:** Top action banner on quiz notes, Ribbon quiz picker, Command Palette (`Start mock exam from current note`, `Open quiz picker`, `Resume in-progress exam session`).
-- **Distraction-free Exam View:**
-  - Native Obsidian `MarkdownRenderer` support (LaTeX math, Mermaid diagrams, tables, code blocks, callouts, `[[Wikilinks]]`).
-  - Strict spoiler protection while `status: in_progress` (solutions, rubrics, explanations, references, and MC answer keys are never rendered).
-  - Multiple choice (single & multi-select, deterministic per-session shuffling, optional *Guessed / unsure* flag), Free-text, and own-words Flashcards.
-  - Countdown/overtime timer, compact question navigator, optional per-question *Report question*, keyboard shortcuts (`Cmd/Ctrl+S`, `1–9` for MC options).
-- **Vault-native autosave & post-submit summary:** Debounced writes directly via `app.vault.modify()`, exact-match MC auto-grading, visual option diff, revealed solutions/rubrics, and 1-click **Copy agent grading prompt**.
-- **Strict validation & onboarding:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**, plus a command to drop `FORMAT.md`, `AGENTS.md`, and starter `error-types.md` into your study folder (respecting legacy German `quizze/` / `sitzungen/` / `bewertungen/` layouts automatically).
+- **Interactive Study Hub & Landing Page:** Opens once on first install (and anytime via the graduation-cap ribbon icon). Explains the workflow, auto-detects existing study folders (including legacy German `quizze/` / `sitzungen/` / `bewertungen/` layouts), initializes `FORMAT.md`, `AGENTS.md`, `error-types.md` + an optional starter demo quiz, and provides 1-click AI agent prompts.
+- **Spoiler-Free Note Cover:** Clicking any `exam: quiz` (or `in_progress` session) note displays a clean start/resume screen instead of exposing `[x]` markers or `### Solution`. One click reveals raw Markdown whenever you want to edit.
+- **Distraction-Free `ExamView`:** Native Obsidian `MarkdownRenderer` (LaTeX, Mermaid, tables, code blocks, callouts, `[[Wikilinks]]`), strict spoiler protection while `in_progress`, countdown/overtime timer, question navigator, `Cmd/Ctrl+S` + `1–9` shortcuts, and serialized Vault autosave.
+- **Strict Validation + Fix Prompts:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**.
+
+## Installation (via BRAT)
+
+1. Install **BRAT** (by TfTHacker) from *Settings → Community plugins → Browse*.
+2. Open BRAT settings → **Add beta plugin** → enter `kenanwienberg/obsidian-md-study-engine`.
+3. Enable **MD Study Engine** under *Settings → Community plugins* — the **Study Hub** landing page opens automatically to guide you through setup.
 
 ## Development
 
@@ -26,5 +28,3 @@ npm install
 npm test
 npm run build
 ```
-
-To dogfood directly in a local Obsidian vault, copy `main.js`, `manifest.json`, and `styles.css` into `<your-vault>/.obsidian/plugins/md-study-engine/` and enable **MD Study Engine** under *Settings → Community plugins*.

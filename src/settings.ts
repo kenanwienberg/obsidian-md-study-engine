@@ -12,6 +12,8 @@ export interface MdStudyEngineSettings {
   autosaveDelayMs: number;
   /** Enable number keys 1-9 to select MC options on the active question. */
   enableMcNumberShortcuts: boolean;
+  /** Internal flag so the Study Hub landing page opens automatically once on first activation. */
+  hasOpenedHubOnFirstRun: boolean;
 }
 
 export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
@@ -20,6 +22,7 @@ export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   showNoteBanner: true,
   autosaveDelayMs: 800,
   enableMcNumberShortcuts: true,
+  hasOpenedHubOnFirstRun: false,
 };
 
 export class MdStudyEngineSettingTab extends PluginSettingTab {
@@ -36,6 +39,17 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("Study workspace").setHeading();
 
+    new Setting(containerEl)
+      .setName("Study hub & onboarding")
+      .setDesc(
+        "Open the interactive landing page to view how the agent-first workflow works, copy AI agent prompts, manage files, and launch quizzes.",
+      )
+      .addButton((btn) =>
+        btn.setButtonText("Open Study Hub").onClick(() => {
+          void this.plugin.openHubView();
+        }),
+      );
+
     const layout = this.plugin.vaultService.getStudyPaths();
 
     new Setting(containerEl)
@@ -50,6 +64,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             this.plugin.settings.studyFolder = value.trim();
             await this.plugin.saveSettings();
+            this.plugin.refreshOpenHubViews();
           }),
       );
 
@@ -71,6 +86,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
                 `Initialized ${summary.created.length} item(s) in "${summary.studyFolder || "/"}".`,
               );
             }
+            this.plugin.refreshOpenHubViews();
             this.display();
           }),
       );

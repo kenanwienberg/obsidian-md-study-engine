@@ -7,6 +7,7 @@ import {
 import { buildGradingPrompt } from "./templates/agentFiles";
 import { type QuizFileEntry, VaultService } from "./vaultService";
 import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
+import { HubView, VIEW_TYPE_HUB } from "./views/HubView";
 import {
   clearNoteChrome,
   renderNoteBanner,
@@ -31,11 +32,20 @@ export default class MdStudyEnginePlugin extends Plugin {
     );
 
     this.registerView(VIEW_TYPE_EXAM, (leaf) => new ExamView(leaf, this));
+    this.registerView(VIEW_TYPE_HUB, (leaf) => new HubView(leaf, this));
 
     this.addSettingTab(new MdStudyEngineSettingTab(this.app, this));
 
-    this.addRibbonIcon("graduation-cap", "MD Study Engine: Open quiz picker", () => {
-      void this.openQuizPicker();
+    this.addRibbonIcon("graduation-cap", "MD Study Engine: Open Study Hub", () => {
+      void this.openHubView();
+    });
+
+    this.addCommand({
+      id: "open-study-hub",
+      name: "Open study hub & onboarding",
+      callback: () => {
+        void this.openHubView();
+      },
     });
 
     this.addCommand({
@@ -48,7 +58,7 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     this.addCommand({
       id: "open-quiz-picker",
-      name: "Open quiz picker",
+      name: "Open quiz picker (quick modal)",
       callback: () => {
         void this.openQuizPicker();
       },
@@ -116,6 +126,11 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       this.refreshAllMarkdownBanners();
+      if (!this.settings.hasOpenedHubOnFirstRun) {
+        this.settings.hasOpenedHubOnFirstRun = true;
+        void this.saveSettings();
+        void this.openHubView();
+      }
     });
   }
 
@@ -189,10 +204,49 @@ export default class MdStudyEnginePlugin extends Plugin {
     }
   }
 
+  async openHubView(): Promise<void> {
+    const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_HUB);
+    if (existing.length > 0) {
+      const leaf = existing[0]!;
+      this.app.workspace.setActiveLeaf(leaf, { focus: true });
+      if (leaf.view instanceof HubView) {
+        await leaf.view.render();
+      }
+      return;
+    }
+
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.setViewState({
+      type: VIEW_TYPE_HUB,
+      active: true,
+    });
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+  }
+
+  refreshOpenHubViews(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HUB)) {
+      if (leaf.view instanceof HubView) {
+        void leaf.view.render();
+      }
+    }
+  }
+
+  openPluginSettings(): void {
+    const appWithSettings = this.app as unknown as {
+      setting?: {
+        open?: () => void;
+        openTabById?: (id: string) => void;
+      };
+    };
+    appWithSettings.setting?.open?.();
+    appWithSettings.setting?.openTabById?.(this.manifest.id);
+  }
+
   async openQuizPicker(): Promise<void> {
     const entries = await this.vaultService.discoverAllQuizzes();
     if (entries.length === 0) {
-      new Notice("No quiz notes (exam: quiz) found in this vault yet.");
+      new Notice("No quiz notes found yet — opening Study Hub to get started.");
+      await this.openHubView();
       return;
     }
 
@@ -256,6 +310,7 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     try {
       const { file: sessionFile } = await this.vaultService.createNewSessionFile(quiz);
+      this.refreshOpenHubViews();
       await this.openExamLeaf({
         sessionPath: sessionFile.path,
         quizPath: file.path,

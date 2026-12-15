@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createFormatError, extractMcPromptAndOptions } from "../src/formats";
+import { createFormatError, extractMcPromptAndOptions, parseQuiz } from "../src/formats";
 import {
+  STARTER_DEMO_QUIZ_MD,
+  buildFirstQuizPrompt,
   buildFixQuizPrompt,
   buildGradingPrompt,
+  detectExistingStudyFolder,
   joinVaultPath,
   resolveStudyLayout,
 } from "../src/templates/agentFiles";
@@ -103,5 +106,41 @@ describe("prompt builders", () => {
 
   it("normalizes slashes cleanly in joinVaultPath", () => {
     expect(joinVaultPath("/a/", "/b\\c/", "d.md")).toBe("a/b/c/d.md");
+  });
+
+  it("builds a first-quiz agent prompt pointing to AGENTS.md, FORMAT.md, and quizzes dir", () => {
+    const paths = resolveStudyLayout("01 - Studium/Lern-App", (p) =>
+      new Set(["01 - Studium/Lern-App/quizze"]).has(p),
+    );
+    const prompt = buildFirstQuizPrompt(paths);
+    expect(prompt).toContain("01 - Studium/Lern-App/AGENTS.md");
+    expect(prompt).toContain("01 - Studium/Lern-App/FORMAT.md");
+    expect(prompt).toContain("01 - Studium/Lern-App/quizze/");
+  });
+});
+
+describe("detectExistingStudyFolder & starter demo quiz", () => {
+  it("detects a nested legacy German study folder when current folder differs", () => {
+    const folders = [
+      "01 - Studium (DHBW)",
+      "01 - Studium (DHBW)/Lern-App",
+      "01 - Studium (DHBW)/Lern-App/quizze",
+      "01 - Studium (DHBW)/Lern-App/sitzungen",
+      "01 - Studium (DHBW)/Lern-App/bewertungen",
+      "02 - Arbeit",
+    ];
+    expect(detectExistingStudyFolder(folders, "md-study-engine")).toBe(
+      "01 - Studium (DHBW)/Lern-App",
+    );
+    // Returns null once already configured to that folder
+    expect(detectExistingStudyFolder(folders, "01 - Studium (DHBW)/Lern-App")).toBeNull();
+  });
+
+  it("embeds a starter demo quiz that strictly passes parseQuiz()", () => {
+    const quiz = parseQuiz(STARTER_DEMO_QUIZ_MD, "quizzes/md-study-engine-starter.md");
+    expect(quiz.quizId).toBe("md-study-engine-starter");
+    expect(quiz.questions).toHaveLength(3);
+    expect(quiz.questions.map((q) => q.type)).toEqual(["mc", "free", "card"]);
+    expect(quiz.questions[0]!.options.filter((o) => o.correct)).toHaveLength(3);
   });
 });

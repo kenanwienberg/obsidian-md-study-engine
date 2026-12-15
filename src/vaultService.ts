@@ -16,8 +16,10 @@ import {
 import {
   FORMAT_MD_CONTENT,
   OBSIDIAN_AGENTS_MD_CONTENT,
+  STARTER_DEMO_QUIZ_MD,
   STARTER_ERROR_TYPES_MD,
   type StudyPaths,
+  detectExistingStudyFolder,
   joinVaultPath,
   resolveStudyLayout,
 } from "./templates/agentFiles";
@@ -59,6 +61,43 @@ export class VaultService {
       }
       return this.app.vault.getAbstractFileByPath(normalizePath(vaultPath)) !== null;
     });
+  }
+
+  vaultPathExists(vaultPath: string): boolean {
+    if (!vaultPath) {
+      return true;
+    }
+    return this.app.vault.getAbstractFileByPath(normalizePath(vaultPath)) !== null;
+  }
+
+  /** Detect whether another folder in the vault already holds a study layout (quizzes/ or quizze/). */
+  detectSuggestedStudyFolder(): string | null {
+    const folderPaths = this.app.vault
+      .getAllLoadedFiles()
+      .filter((f): f is TFolder => f instanceof TFolder)
+      .map((f) => f.path);
+    return detectExistingStudyFolder(folderPaths, this.getStudyFolder());
+  }
+
+  /** Check which agent onboarding files already exist in the current study folder. */
+  getAgentFilesStatus(): {
+    paths: StudyPaths;
+    hasFormatMd: boolean;
+    hasAgentsMd: boolean;
+    hasErrorTypes: boolean;
+    allReady: boolean;
+  } {
+    const paths = this.getStudyPaths();
+    const hasFormatMd = this.vaultPathExists(paths.formatFile);
+    const hasAgentsMd = this.vaultPathExists(paths.agentsFile);
+    const hasErrorTypes = this.vaultPathExists(paths.errorTypesFile);
+    return {
+      paths,
+      hasFormatMd,
+      hasAgentsMd,
+      hasErrorTypes,
+      allReady: hasFormatMd && hasAgentsMd && hasErrorTypes,
+    };
   }
 
   /**
@@ -302,10 +341,10 @@ export class VaultService {
   }
 
   /**
-   * Create study folders and onboarding agent files (FORMAT.md, AGENTS.md, error-types.md).
-   * Never overwrites existing files and respects legacy German folder names if present.
+   * Create study folders and onboarding agent files (FORMAT.md, AGENTS.md, error-types.md),
+   * plus an optional starter demo quiz. Never overwrites existing files and respects legacy layouts.
    */
-  async initializeAgentFiles(): Promise<InitializeResult> {
+  async initializeAgentFiles(options?: { includeStarterQuiz?: boolean }): Promise<InitializeResult> {
     const paths = this.getStudyPaths();
     const created: string[] = [];
     const skipped: string[] = [];
@@ -332,6 +371,13 @@ export class VaultService {
     // Only seed error-types.md if neither error-types.md nor legacy fehlertypen.md exists
     if (!paths.isLegacy || this.app.vault.getAbstractFileByPath(normalizePath(paths.errorTypesFile)) === null) {
       filesToSeed.push({ path: paths.errorTypesFile, content: STARTER_ERROR_TYPES_MD });
+    }
+
+    if (options?.includeStarterQuiz) {
+      filesToSeed.push({
+        path: joinVaultPath(paths.quizzesDir, "md-study-engine-starter.md"),
+        content: STARTER_DEMO_QUIZ_MD,
+      });
     }
 
     for (const item of filesToSeed) {
