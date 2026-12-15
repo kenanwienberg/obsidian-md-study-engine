@@ -615,8 +615,11 @@ export class VaultService {
   }
 
   /** Discover recent submitted sessions (with matching review status & score) for Study Hub. */
-  async discoverRecentSubmittedSessions(limit = 6): Promise<SubmittedSessionSummaryEntry[]> {
-    const candidates = await this.loadSubmittedSessions();
+  async discoverRecentSubmittedSessions(
+    limit = 6,
+    include: (session: Session) => boolean = () => true,
+  ): Promise<SubmittedSessionSummaryEntry[]> {
+    const candidates = (await this.loadSubmittedSessions()).filter((c) => include(c.session));
 
     candidates.sort((a, b) => {
       const timeA = a.session.submittedAt ?? a.session.startedAt;
@@ -706,6 +709,22 @@ export class VaultService {
    * Abort an in-progress session: the file is deleted the way the user chose in Obsidian's
    * "Deleted files" setting, without grading. Submitted sessions are kept.
    */
+  /**
+   * Delete a submitted result: the session note and, if found, its review note. Uses the user's
+   * "Deleted files" preference. Afterwards its questions no longer count as practiced or as
+   * mistakes, because both are derived from the session notes in the vault.
+   */
+  async trashSubmittedSession(file: TFile, reviewFile: TFile | null): Promise<void> {
+    const { session } = await this.loadSessionFile(file);
+    if (!session || session.status !== "submitted") {
+      throw new Error("Only submitted sessions can be deleted here.");
+    }
+    if (reviewFile) {
+      await this.app.fileManager.trashFile(reviewFile);
+    }
+    await this.app.fileManager.trashFile(file);
+  }
+
   async trashInProgressSession(file: TFile): Promise<void> {
     const { session } = await this.loadSessionFile(file);
     if (!session || session.status !== "in_progress") {

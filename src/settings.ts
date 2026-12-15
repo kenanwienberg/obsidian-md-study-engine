@@ -19,6 +19,8 @@ export interface MdStudyEngineSettings {
   hasOpenedHubOnFirstRun: boolean;
   /** Subject (module) folders hidden from the Study Hub and the exam mixer, e.g. last semester's. */
   archivedSubjectFolders: string[];
+  /** Session IDs of results hidden from "Recent results" (they still count as practice history). */
+  archivedSessionIds: string[];
 }
 
 export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   enableMcNumberShortcuts: true,
   hasOpenedHubOnFirstRun: false,
   archivedSubjectFolders: [],
+  archivedSessionIds: [],
 };
 
 /** One settings row: name and description plus a builder that adds its control. */

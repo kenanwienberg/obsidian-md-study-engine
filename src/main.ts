@@ -6,8 +6,9 @@ import {
   MdStudyEngineSettingTab,
 } from "./settings";
 import { buildGradingPrompt } from "./templates/agentFiles";
-import { type QuizFileEntry, VaultService } from "./vaultService";
+import { type QuizFileEntry, type SubmittedSessionSummaryEntry, VaultService } from "./vaultService";
 import { AbortSessionModal } from "./views/AbortSessionModal";
+import { DeleteResultModal } from "./views/DeleteResultModal";
 import { CustomExamModal, type CustomExamPreset } from "./views/CustomExamModal";
 import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
 import { HubView, VIEW_TYPE_HUB } from "./views/HubView";
@@ -163,10 +164,10 @@ export default class MdStudyEnginePlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const saved = (await this.loadData()) as Partial<MdStudyEngineSettings> | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
-    const archived: unknown = this.settings.archivedSubjectFolders;
-    this.settings.archivedSubjectFolders = Array.isArray(archived)
-      ? archived.filter((f): f is string => typeof f === "string")
-      : [];
+    const stringList = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((f): f is string => typeof f === "string") : [];
+    this.settings.archivedSubjectFolders = stringList(this.settings.archivedSubjectFolders);
+    this.settings.archivedSessionIds = stringList(this.settings.archivedSessionIds);
   }
 
   async saveSettings(): Promise<void> {
@@ -407,6 +408,40 @@ export default class MdStudyEnginePlugin extends Plugin {
     new AbortSessionModal(this.app, setTitle, () => {
       void this.abortSession(sessionFile);
     }).open();
+  }
+
+  confirmDeleteResult(entry: SubmittedSessionSummaryEntry): void {
+    new DeleteResultModal(this.app, entry.session.quizTitle, entry.reviewFile !== null, () => {
+      void this.deleteResult(entry);
+    }).open();
+  }
+
+  async deleteResult(entry: SubmittedSessionSummaryEntry): Promise<void> {
+    try {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_EXAM)) {
+        if (leaf.view instanceof ExamView && leaf.view.isShowingSession(entry.file.path)) {
+          leaf.detach();
+        }
+      }
+      await this.vaultService.trashSubmittedSession(entry.file, entry.reviewFile);
+      const id = entry.session.sessionId;
+      if (this.settings.archivedSessionIds.includes(id)) {
+        this.settings.archivedSessionIds = this.settings.archivedSessionIds.filter((x) => x !== id);
+        await this.saveSettings();
+      }
+      new Notice(entry.reviewFile ? "Result and review deleted." : "Result deleted.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`Failed to delete result: ${msg}`);
+    }
+    this.refreshOpenHubViews();
+  }
+
+  async setResultArchived(sessionId: string, archived: boolean): Promise<void> {
+    const rest = this.settings.archivedSessionIds.filter((x) => x !== sessionId);
+    this.settings.archivedSessionIds = archived ? [...rest, sessionId] : rest;
+    await this.saveSettings();
+    this.refreshOpenHubViews();
   }
 
   async abortSession(sessionFile: TFile): Promise<void> {

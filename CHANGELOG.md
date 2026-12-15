@@ -4,6 +4,12 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 
 ## [Unreleased]
 
+### Added
+- **Archive or delete results:** Each card under **Recent results & reviews** has an **Archive** button (default) and a small delete button. Archiving only hides the card in a collapsed **Archived results (n)** section with **Restore**; the session and review notes stay untouched, so your agent can still analyse them and they keep counting as practiced and for **Repeat mistakes**. Deleting asks first, then removes the session note and its review note (as set under Files and links → Deleted files); its questions then count as not practiced and are no longer repeated as mistakes. Archived results are stored as session IDs in the plugin settings (`archivedSessionIds`).
+
+### Fixed
+- **MC-only results were always green** in the Study Hub, even at `MC: 0 / 14`. The badge now shows the percentage and uses the same colours as reviewed results (green from 75 %, violet from 50 %, orange below).
+
 ## [0.3.2] - 2026-12-15
 
 ### Changed
