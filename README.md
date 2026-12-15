@@ -32,11 +32,14 @@ Turn your lecture notes into mock exams. Get graded by your agent. Repeat what y
 - **Anki export via your agent:** The Study Hub copies a prompt that has your AI agent turn a set into an Anki text-import file (`exports/<quiz_id>-anki.txt`, Anki 2.1.54+). The plugin itself stays offline and needs no Anki add-on.
 - **Lightweight review view (live-updating):** Automatically detects matching `reviews/<session_id>.md` files (updating live as soon as your AI agent writes one) and displays overall assessment, combined MC + open-answer score, per-question points, error-type badges, feedback, and recommended next steps right alongside your answers.
 - **Strict validation + fix prompts:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**.
-- **Desktop & mobile compatible:** Pure TypeScript/Obsidian API — no Node.js or Electron dependencies.
+- **Mobile: should work, but not tested yet.** The plugin uses only the Obsidian API (no Node.js or Electron), so it installs on mobile, but so far it has only been tested on desktop.
 
 ## Privacy & Local-First Design
 
 MD Study Engine runs **100% locally** inside your vault. It makes **no network requests**, collects **no telemetry**, requires **no accounts or API keys**, and only reads/writes plain Markdown notes inside your Obsidian vault.
+
+- **Vault access:** The plugin looks through the list of notes in your vault (via Obsidian's metadata cache) to find quiz, session and review notes wherever you keep them. It only reads notes marked with `exam:` frontmatter and only writes its own session notes, FORMAT.md and AGENTS.md.
+- **Clipboard:** Only written to, and only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 
 ## Installation
 

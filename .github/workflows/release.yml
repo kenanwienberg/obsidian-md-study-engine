@@ -25,6 +25,10 @@ permissions:
   contents: write
   # Read merged pull requests for the release description.
   pull-requests: read
+  # Artifact attestations (build provenance) for main.js, manifest.json and styles.css.
+  id-token: write
+  attestations: write
+  artifact-metadata: write
 
 # Serialize releases so two quick merges never compute the same beta number.
 concurrency:
@@ -149,6 +153,16 @@ jobs:
             fs.writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
           '
           cat manifest.json
+
+      # Signed build provenance so users and the community directory can verify that the
+      # release assets were built from this repository (checked by the Obsidian review).
+      - name: Attest build provenance of release assets
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
 
       # Description: what's new since the previous tag (merged PRs with their summary),
       # plus the matching CHANGELOG section.

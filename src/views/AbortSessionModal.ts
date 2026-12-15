@@ -21,7 +21,7 @@ export class AbortSessionModal extends Modal {
     contentEl.createEl("p", { text: this.runTitle });
     contentEl.createEl("p", {
       cls: "mse-muted",
-      text: "Nothing is graded. The session file is moved to the trash, so this run disappears from your in-progress list.",
+      text: "Nothing is graded. The session file is deleted (as set under Files and links → Deleted files), so this run disappears from your in-progress list.",
     });
 
     const footer = contentEl.createDiv({ cls: "mse-modal-footer" });
