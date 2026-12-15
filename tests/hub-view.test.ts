@@ -9,6 +9,7 @@ type HubOpts = {
   quizCount: number;
   entries?: unknown[];
   practiced?: string[];
+  archived?: string[];
 };
 
 const mixerCalls: unknown[] = [];
@@ -27,7 +28,12 @@ function makePlugin(opts: HubOpts) {
     errors: [],
   }));
   return {
-    settings: { studyFolder: "study", sessionStorageMode: "central" },
+    settings: {
+      studyFolder: "study",
+      sessionStorageMode: "central",
+      archivedSubjectFolders: [...(opts.archived ?? [])],
+    },
+    saveSettings: async () => {},
     openCustomExamMixer: async (preset?: unknown) => {
       mixerCalls.push(preset);
     },
@@ -209,7 +215,9 @@ describe("HubView sets list", () => {
     const { root } = await renderHub({ ...base, practiced: ["w1", "w2", "w3"] });
     const [recht, wirtschaft] = groups(root);
     const buttons = (g: HTMLElement) =>
-      Array.from(g.querySelectorAll<HTMLButtonElement>(".mse-hub-folder-actions button"));
+      Array.from(
+        g.querySelectorAll<HTMLButtonElement>(".mse-hub-folder-actions button:not(.mse-hub-archive-btn)"),
+      );
     expect(buttons(recht!).map((b) => b.textContent)).toEqual(["Not practiced yet", "Mixed exam"]);
 
     buttons(recht!)[1]!.click();
@@ -222,5 +230,41 @@ describe("HubView sets list", () => {
     expect(recht!.open).toBe(false);
     // Everything practiced: "Not practiced yet" is disabled.
     expect(buttons(wirtschaft!)[0]!.disabled).toBe(true);
+  });
+
+  it("archives a subject into a collapsed 'Archived' section and restores it", async () => {
+    const { view, root } = await renderHub(base);
+    const recht = groups(root)[0]!;
+    recht.querySelector<HTMLButtonElement>(".mse-hub-archive-btn")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await view.render();
+
+    let list = groups(view.contentEl);
+    expect(list.map((g) => g.querySelector(".mse-hub-folder-name")?.textContent)).toEqual([
+      "Wirtschaftsrecht",
+    ]);
+    const archive = view.contentEl.querySelector<HTMLDetailsElement>("details.mse-hub-archive")!;
+    expect(archive.open).toBe(false);
+    expect(archive.querySelector("summary")?.textContent).toBe("Archived (1)");
+    expect(view.contentEl.querySelector(".mse-hub-section .mse-badge")?.textContent).toBe(
+      "1 set · 3 questions",
+    );
+
+    archive.querySelector<HTMLButtonElement>("button")!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await view.render();
+    list = groups(view.contentEl);
+    expect(list).toHaveLength(2);
+    expect(view.contentEl.querySelector("details.mse-hub-archive")).toBeNull();
+  });
+
+  it("says so when every subject is archived", async () => {
+    const { root } = await renderHub({
+      ...base,
+      archived: ["Uni/3. Semester/IT-Recht", "Uni/4. Semester/Wirtschaftsrecht"],
+    });
+    expect(groups(root)).toHaveLength(0);
+    expect(root.textContent).toContain("All subjects are archived");
+    expect(root.querySelector("details.mse-hub-archive summary")?.textContent).toBe("Archived (2)");
   });
 });

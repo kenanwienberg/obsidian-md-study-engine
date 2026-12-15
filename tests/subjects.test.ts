@@ -4,6 +4,7 @@ import {
   compareQuizDisplayOrder,
   leadingTitleNumber,
   groupBySubject,
+  isInArchivedSubject,
   moduleFolderForQuizPath,
   resolveQuizSubject,
 } from "../src/formats";
@@ -119,5 +120,23 @@ describe("compareQuizDisplayOrder", () => {
       { title: "Kapitel 9", path: "A/quizzes/a.md" },
     ].sort(compareQuizDisplayOrder);
     expect(sorted.map((q) => q.path)).toEqual(["A/quizzes/a.md", "B/quizzes/a.md"]);
+  });
+});
+
+describe("isInArchivedSubject", () => {
+  const archived = ["01 - Studium/3. Semester/IT-Recht"];
+  it("matches sets in the subject folder and its quizzes/ subfolder", () => {
+    expect(isInArchivedSubject("01 - Studium/3. Semester/IT-Recht/quizzes/a.md", archived)).toBe(true);
+    expect(isInArchivedSubject("01 - Studium/3. Semester/IT-Recht/b.md", archived)).toBe(true);
+  });
+  it("does not match other subjects or nested folders", () => {
+    expect(isInArchivedSubject("01 - Studium/4. Semester/WR/quizzes/a.md", archived)).toBe(false);
+    expect(isInArchivedSubject("01 - Studium/3. Semester/IT-Recht/Teil 2/quizzes/a.md", archived)).toBe(
+      false,
+    );
+    expect(isInArchivedSubject("anything.md", [])).toBe(false);
+  });
+  it("tolerates stray slashes in the stored folder", () => {
+    expect(isInArchivedSubject("X/quizzes/a.md", ["/X/"])).toBe(true);
   });
 });
