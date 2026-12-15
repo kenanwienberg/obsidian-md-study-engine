@@ -2,6 +2,19 @@
 
 Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.
 
+![Study Hub: subjects, sets and how much you have practiced](docs/screenshots/01-hub.png)
+
+<details>
+<summary>More screenshots</summary>
+
+![Exam mixer: draw a mixed exam across subjects and sets](docs/screenshots/02-mixer.png)
+![Exam view with a diagram question](docs/screenshots/03-exam-diagram.png)
+![Exam view with a code question](docs/screenshots/04-exam-code.png)
+![Results overview after submitting](docs/screenshots/05-results-overview.png)
+![Feedback from your AI agent per question](docs/screenshots/06-ai-feedback.png)
+
+</details>
+
 ## How It Works (3-Step Loop)
 
 1. **Your AI agent creates mock exams inside each subject folder (`<subject>/quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the neutral shared `md-study-engine/AGENTS.md` and `FORMAT.md` so each subject-specific AI project stays 100% isolated from other courses.

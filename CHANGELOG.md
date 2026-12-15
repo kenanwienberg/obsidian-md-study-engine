@@ -4,6 +4,10 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+First release for the Obsidian community directory. Minor version bump because the betas since 0.2.5 added features (exam mixer, material covered, repeat mistakes, subject archive); this last step only fixes bugs. Files stay compatible with 0.2.5.
+
 ### Added
 - **Archive subjects:** Each subject row in the Study Hub has a small archive button. An archived subject (e.g. last semester's) disappears from the hub and the exam mixer; your files, sessions and reviews stay untouched. A collapsed **Archived (n)** section below the subjects lists them with a **Restore** button. Stored as a list of folder paths in the plugin settings (`archivedSubjectFolders`).
 - **Material covered:** Every set in the Study Hub and in the exam mixer shows how many of its questions you have already answered in a submitted session (e.g. `5/7 practiced`, set runs and mixed exams alike). A new mixer toggle, **Only material I haven't practiced yet**, draws only those questions; together with **Repeat mistakes** it draws everything still open. Derived from your session notes, no extra state file. Deleting a session makes its questions count as not practiced again.
@@ -15,6 +19,11 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 - **Faster history scans:** Session and review notes are parsed once and kept in memory until the file changes (checked by modification time and size), so the Study Hub, note banners and the mixer no longer re-parse every session on each refresh. Reviews outside the default folder are found through one index per scan instead of a vault-wide search per session. Nothing is written to disk. Measured on a synthetic vault with 1000 sessions and 3000 other notes: about 460 ms for the first scan, about 30 ms for each scan after that.
 
 ### Fixed
+- **Submitting no longer reports success when the session note could not be saved:** if the write fails, the exam stays open with your answers (still in progress) and you can submit again. Before, the view showed the results while the note on disk stayed `in_progress`.
+- **Autosave no longer overwrites changes made elsewhere:** if the session note was changed outside the exam view since it was loaded (sync from another device, an agent, the Markdown editor), autosave leaves it alone, shows "Not saved: note changed elsewhere" and explains how to continue. **Save**, `Cmd/Ctrl+S` and **Submit** still write your answers on purpose. Writes now go through `Vault.process` (atomic).
+- **Exam timer ran slow in the background:** time is now measured by the clock instead of by counting timer ticks, which Obsidian throttles or pauses in the background (especially on mobile). A gap longer than 15 minutes (device asleep) is not counted.
+- **Extra frontmatter fields no longer break a set:** fields the plugin does not know, e.g. `aliases` or `cssclasses` added through Obsidian's Properties, are ignored instead of making the set invalid. FORMAT.md still asks agents not to add them, because 0.2.5 rejects them.
+- Styling without `!important` and without inline styles (progress bar uses a CSS variable), as the community plugin review expects.
 - **Primary buttons in the Study Hub were grey:** A general hub button style outranked Obsidian's accent class, so **Custom exam mixer** (and the other primary buttons) never showed the accent colour, and the green/orange click feedback did not show either. The mixer is now the accent-coloured (violet by default) main button.
 - **Focus section in the exam mixer:** The heading now sits on its own line and both options are listed one below the other, like the other sections.
 - **Custom mixed exam dialog stayed half-rendered in 0.2.6-beta.2:** the match count, tag list and pool summary stayed empty because a field named `selection` clashed with a property Obsidian's `Modal` sets when it opens. Renamed; the test stand-in now mimics that behavior.

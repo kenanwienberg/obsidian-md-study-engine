@@ -12,6 +12,17 @@ import {
 const EXAMPLES = resolve(__dirname, "examples");
 
 describe("parseQuiz", () => {
+  it("ignores frontmatter fields it does not know (e.g. Obsidian properties)", () => {
+    const path = resolve(EXAMPLES, "quiz_valid.md");
+    const text = readFileSync(path, "utf-8").replace(
+      /^---\n/,
+      "---\naliases: [Mock exam 1]\ncssclasses: [wide]\ncreated: 2026-12-15\n",
+    );
+    const quiz = parseQuiz(text, path);
+    expect(quiz.quizId).toBe("web-sec-01");
+    expect(quiz.questions).toHaveLength(3);
+  });
+
   it("parses valid example quiz with full parity", () => {
     const path = resolve(EXAMPLES, "quiz_valid.md");
     const quiz = parseQuiz(readFileSync(path, "utf-8"), path);

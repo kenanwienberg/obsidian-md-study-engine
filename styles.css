@@ -404,7 +404,7 @@
 }
 
 .mse-hidden {
-  display: none !important;
+  display: none;
 }
 
 .mse-truncate {
@@ -642,9 +642,10 @@
 }
 
 /* Spoiler-Free Cover Overlay inside MarkdownView */
-.mse-cover-host {
-  position: relative !important;
-  overflow: hidden !important;
+/* Scoped selector (no important flag): outranks Obsidian's own .view-content rules. */
+.workspace-leaf-content .view-content.mse-cover-host {
+  position: relative;
+  overflow: hidden;
 }
 
 .mse-quiz-cover {
@@ -755,12 +756,17 @@
   flex-wrap: wrap;
 }
 
+/* Repeated class (no important flag): outranks Obsidian's default button styles. */
+button.mse-btn-link.mse-btn-link.mse-btn-link,
+button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 2px 0;
+  height: auto;
+}
+
 .mse-btn-link {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  padding: 2px 0 !important;
-  height: auto !important;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   text-decoration: underline;
@@ -886,7 +892,7 @@
 
 .mse-progress-fill {
   height: 100%;
-  width: 0%;
+  width: var(--mse-progress, 0%);
   background-color: var(--interactive-accent);
   transition: width 150ms ease;
 }

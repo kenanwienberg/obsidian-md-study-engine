@@ -391,7 +391,7 @@ All files use UTF-8 encoding with \`\\n\` (LF) line endings.
 ## 2. Quiz Format (\`<module-folder>/quizzes/<quiz_id>.md\`)
 
 ### Rules
-- **Frontmatter (required):** \`exam: quiz\`, \`format: 1\`, \`quiz_id\` (\`a-z0-9-\`, globally unique), \`title\`. Optional: \`tags: [...]\`, \`time_min: <int>\`, \`source\`. Unknown frontmatter keys are rejected.
+- **Frontmatter (required):** \`exam: quiz\`, \`format: 1\`, \`quiz_id\` (\`a-z0-9-\`, globally unique), \`title\`. Optional: \`tags: [...]\`, \`time_min: <int>\`, \`source\`. Do not add other frontmatter keys (current versions ignore them, e.g. \`aliases\` added in Obsidian; versions up to 0.2.5 reject them).
 - **Questions:** \`## <question_id>\` (optional \` – Short Title\`). \`question_id\` (\`a-z0-9-\`) must be **unique across all quiz files** (recommended: \`<quiz_id>-001\`).
 - **Properties directly under \`##\` (\`- key: value\`):**
   - \`type\`: \`mc\` | \`free\` | \`card\` (**required**)
