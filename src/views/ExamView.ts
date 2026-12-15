@@ -27,6 +27,7 @@ import {
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { ConfirmSubmitModal } from "./ConfirmSubmitModal";
+import { ExamClock } from "./examClock";
 
 export const VIEW_TYPE_EXAM = "md-study-engine-exam-view";
 
@@ -102,7 +103,10 @@ export class ExamView extends ItemView {
   private saveStatusEl: HTMLElement | null = null;
 
   // Timer & autosave state
-  private elapsedSeconds = 0;
+  private readonly clock = new ExamClock();
+  /** Last known on-disk content per session file, to detect edits made outside this view. */
+  private readonly knownContent = new WeakMap<TFile, string>();
+  private conflictNoticeShown = false;
   private timerIntervalId: number | null = null;
   private autosaveTimerId: number | null = null;
   private dirty = false;
@@ -179,7 +183,7 @@ export class ExamView extends ItemView {
       window.clearTimeout(this.reviewRefreshTimerId);
       this.reviewRefreshTimerId = null;
     }
-    await this.flushSave(false);
+    await this.flushSave("auto");
     this.resetRenderComponent();
   }
 
@@ -249,7 +253,7 @@ export class ExamView extends ItemView {
   async loadSessionByPath(sessionPath: string, quizPath: string | null = null): Promise<void> {
     // Persist any previous dirty session before switching
     if (this.session && this.sessionFile && this.dirty) {
-      await this.flushSave(false);
+      await this.flushSave("auto");
     }
     this.stopTimer();
 
@@ -271,7 +275,8 @@ export class ExamView extends ItemView {
       return;
     }
 
-    const { session, errors } = await this.plugin.vaultService.loadSessionFile(abstractSession);
+    const { session, errors, content } =
+      await this.plugin.vaultService.loadSessionFile(abstractSession);
     if (!session) {
       this.renderErrorState(
         `Could not parse session file (${abstractSession.path}): ${errors[0]?.message ?? "Unknown error"}`,
@@ -281,7 +286,9 @@ export class ExamView extends ItemView {
 
     this.sessionFile = abstractSession;
     this.session = session;
-    this.elapsedSeconds = session.durationS ?? 0;
+    this.knownContent.set(abstractSession, content);
+    this.conflictNoticeShown = false;
+    this.clock.reset(session.durationS ?? 0);
 
     // Resolve source quiz if available (gives explanationMd, shuffle flag, and sourcePath for links)
     if (quizPath) {
@@ -490,7 +497,7 @@ export class ExamView extends ItemView {
       attr: { title: "Save now (Cmd/Ctrl+S)" },
     });
     saveBtn.addEventListener("click", () => {
-      void this.flushSave(true);
+      void this.flushSave("manual");
     });
 
     const submitBtn = controls.createEl("button", {
@@ -707,7 +714,7 @@ export class ExamView extends ItemView {
 
     const bottomSaveBtn = bottomActions.createEl("button", { text: "Save now" });
     bottomSaveBtn.addEventListener("click", () => {
-      void this.flushSave(true);
+      void this.flushSave("manual");
     });
 
     const bottomSubmitBtn = bottomActions.createEl("button", {
@@ -809,25 +816,30 @@ export class ExamView extends ItemView {
 
     if (this.progressFillEl) {
       const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
-      this.progressFillEl.style.width = `${pct}%`;
+      this.progressFillEl.setCssProps({ "--mse-progress": `${pct}%` });
     }
+  }
+
+  private get elapsedSeconds(): number {
+    return this.clock.elapsedSeconds;
   }
 
   private startTimer(): void {
     this.stopTimer();
+    this.clock.start();
     this.updateTimerUI();
     this.timerIntervalId = window.setInterval(() => {
       if (!this.session || this.session.status !== "in_progress") {
         this.stopTimer();
         return;
       }
-      this.elapsedSeconds += 1;
       this.syncTimingOntoSession();
       this.updateTimerUI();
     }, 1000);
   }
 
   private stopTimer(): void {
+    this.clock.stop();
     if (this.timerIntervalId !== null) {
       window.clearInterval(this.timerIntervalId);
       this.timerIntervalId = null;
@@ -883,43 +895,69 @@ export class ExamView extends ItemView {
     const delay = Math.max(200, this.plugin.settings.autosaveDelayMs);
     this.autosaveTimerId = window.setTimeout(() => {
       this.autosaveTimerId = null;
-      void this.flushSave(false);
+      void this.flushSave("auto");
     }, delay);
   }
 
-  private flushSave(showNotice: boolean): Promise<void> {
+  /**
+   * Write the in-memory session to its note. Autosaves never overwrite a note that was changed
+   * outside this view since it was loaded or last saved (sync, an agent, the raw editor); an
+   * explicit save or submit ("manual") does. Resolves to true only when the note was written.
+   */
+  private flushSave(trigger: "auto" | "manual"): Promise<boolean> {
     if (this.autosaveTimerId !== null) {
       window.clearTimeout(this.autosaveTimerId);
       this.autosaveTimerId = null;
     }
 
     if (!this.session || !this.sessionFile) {
-      return this.writeChain;
+      return this.writeChain.then(() => false);
     }
 
     this.syncTimingOntoSession();
     const targetFile = this.sessionFile;
     const sessionRef = this.session;
+    const hadUnsavedAnswers = this.dirty;
     this.dirty = false;
     this.setSaveStatus("Saving…");
 
-    this.writeChain = this.writeChain
-      .then(async () => {
-        await this.plugin.vaultService.saveSessionFile(targetFile, sessionRef);
+    const run = this.writeChain.then(async (): Promise<boolean> => {
+      try {
+        const result = await this.plugin.vaultService.saveSessionFile(targetFile, sessionRef, {
+          expectedContent: this.knownContent.get(targetFile) ?? null,
+          force: trigger === "manual",
+        });
+        if (!result.saved) {
+          this.dirty = this.dirty || hadUnsavedAnswers;
+          this.setSaveStatus("Not saved: note changed elsewhere");
+          if (hadUnsavedAnswers && !this.conflictNoticeShown) {
+            this.conflictNoticeShown = true;
+            new Notice(
+              "Your latest answers were not autosaved: this session note was changed outside the exam view (for example by sync, an agent or the Markdown editor). Press Save to overwrite the note with the answers shown here, or close and reopen the exam to load the note's version.",
+              15000,
+            );
+          }
+          return false;
+        }
+        this.knownContent.set(targetFile, result.content);
+        this.conflictNoticeShown = false;
         if (!this.dirty) {
           this.setSaveStatus("Saved");
         }
-        if (showNotice) {
+        if (trigger === "manual") {
           new Notice("Exam progress saved to vault.");
         }
-      })
-      .catch((err: unknown) => {
+        return true;
+      } catch (err: unknown) {
+        this.dirty = this.dirty || hadUnsavedAnswers;
         const msg = err instanceof Error ? err.message : String(err);
         this.setSaveStatus("Save failed");
         new Notice(`Failed to save exam session: ${msg}`);
-      });
-
-    return this.writeChain;
+        return false;
+      }
+    });
+    this.writeChain = run.then(() => undefined);
+    return run;
   }
 
   private setSaveStatus(text: string): void {
@@ -967,11 +1005,20 @@ export class ExamView extends ItemView {
 
     this.stopTimer();
     this.syncTimingOntoSession();
+    const beforeSubmit = JSON.parse(JSON.stringify(this.session)) as Session;
     gradeMcAnswers(this.session);
     this.session.status = "submitted";
     this.session.submittedAt = formatLocalIsoTimestamp(new Date());
 
-    await this.flushSave(false);
+    const saved = await this.flushSave("manual");
+    if (!saved) {
+      // Keep the run open: the note on disk is still in progress, so the view must be too.
+      this.session = beforeSubmit;
+      this.dirty = true;
+      new Notice("The exam was not submitted because the session note could not be saved. Your answers are still here, please try again.");
+      await this.renderCurrentMode();
+      return;
+    }
     this.refreshTabHeader();
     new Notice("Exam submitted! Multiple-choice questions have been auto-graded.");
 
@@ -991,7 +1038,7 @@ export class ExamView extends ItemView {
 
     if ((evt.metaKey || evt.ctrlKey) && evt.key.toLowerCase() === "s") {
       evt.preventDefault();
-      void this.flushSave(true);
+      void this.flushSave("manual");
       return;
     }
 

@@ -388,15 +388,16 @@ export class VaultService {
   /** Parse a single session file strictly. */
   async loadSessionFile(
     file: TFile,
-  ): Promise<{ session: Session | null; errors: readonly FormatError[] }> {
+  ): Promise<{ session: Session | null; errors: readonly FormatError[]; content: string }> {
     const content = await this.app.vault.read(file);
     try {
-      return { session: parseSession(content, file.path), errors: [] };
+      return { session: parseSession(content, file.path), errors: [], content };
     } catch (err: unknown) {
       if (err instanceof FormatException) {
-        return { session: null, errors: err.errors };
+        return { session: null, errors: err.errors, content };
       }
       return {
+        content,
         session: null,
         errors: [
           {
@@ -713,10 +714,28 @@ export class VaultService {
     await this.app.vault.trash(file, true);
   }
 
-  /** Write the serialized Markdown session back to an existing vault file. */
-  async saveSessionFile(file: TFile, session: Session): Promise<void> {
+  /**
+   * Write the serialized Markdown session back to an existing vault file (atomically via
+   * `Vault.process`). With `expectedContent`, the write is skipped when the file on disk no
+   * longer matches it, i.e. something else (sync, an agent, the raw editor) changed the note
+   * since it was loaded or last saved. `force` overwrites regardless.
+   */
+  async saveSessionFile(
+    file: TFile,
+    session: Session,
+    options: { expectedContent?: string | null; force?: boolean } = {},
+  ): Promise<{ saved: boolean; content: string }> {
     const markdown = writeSession(session);
-    await this.app.vault.modify(file, markdown);
+    const expected = options.expectedContent ?? null;
+    let conflict = false;
+    const written = await this.app.vault.process(file, (current) => {
+      if (!options.force && expected !== null && current !== expected) {
+        conflict = true;
+        return current;
+      }
+      return markdown;
+    });
+    return conflict ? { saved: false, content: written } : { saved: true, content: markdown };
   }
 
   /**

@@ -18,21 +18,6 @@ import {
 } from "./common";
 import type { Option, Question, QuestionType, Quiz } from "./models";
 
-const ALLOWED_FM_FIELDS = new Set([
-  "exam",
-  "format",
-  "quiz_id",
-  "title",
-  "tags",
-  "time_min",
-  "source",
-  // Legacy aliases
-  "lernapp",
-  "titel",
-  "zeit_min",
-  "quelle",
-]);
-
 const PROPERTY_ALIAS_MAP: Readonly<Record<string, string>> = {
   type: "type",
   typ: "type",
@@ -106,11 +91,8 @@ export function parseQuiz(text: string, path: string | null = null): Quiz {
   const { data: fm, body } = parseFrontmatter(text, path);
   const errors: FormatError[] = [];
 
-  for (const key of Object.keys(fm)) {
-    if (!ALLOWED_FM_FIELDS.has(key)) {
-      errors.push(createFormatError(`Unknown frontmatter field '${key}'.`, path, 2));
-    }
-  }
+  // Frontmatter fields the plugin does not know (e.g. `aliases` or `cssclasses` added through
+  // Obsidian's Properties) are ignored instead of making the whole set invalid.
 
   const docType = hasOwn(fm, "exam") ? fm["exam"] : fm["lernapp"];
   if (docType !== "quiz") {
