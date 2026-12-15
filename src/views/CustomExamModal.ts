@@ -51,7 +51,7 @@ export class CustomExamModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.addClass("mse-modal mse-mixer-modal");
+    contentEl.addClass("mse-modal", "mse-mixer-modal");
 
     this.setTitle("Build custom mixed exam");
 
