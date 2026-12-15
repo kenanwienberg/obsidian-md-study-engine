@@ -416,6 +416,19 @@ const YAML_RESERVED_WORDS = new Set([
   "~",
 ]);
 
+export function scalarToString(value: unknown): string {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  return "";
+}
+
 export function formatYamlValue(value: unknown): string {
   if (typeof value === "boolean") {
     return value ? "true" : "false";
@@ -423,7 +436,7 @@ export function formatYamlValue(value: unknown): string {
   if (typeof value === "number") {
     return Number.isInteger(value) ? String(value) : formatNumber(value);
   }
-  const text = String(value);
+  const text = scalarToString(value);
   if (text === "") {
     return '""';
   }

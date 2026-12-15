@@ -80,3 +80,49 @@ export interface Session {
   reported: ReportedQuestion[];
   path: string | null;
 }
+
+export interface ReviewNotice {
+  readonly kind: string;
+  readonly message: string;
+  readonly line: number | null;
+  readonly answerId: string | null;
+  readonly path: string | null;
+}
+
+export interface ReviewEntry {
+  readonly answerId: string;
+  readonly points: number | null;
+  readonly errorTypes: readonly string[];
+  readonly feedbackMd: string;
+  readonly line: number | null;
+}
+
+export interface Recommendation {
+  readonly text: string;
+  readonly tags: readonly string[];
+}
+
+export interface QuestionCorrection {
+  readonly questionId: string;
+  readonly note: string;
+}
+
+export interface NewErrorTypeSuggestion {
+  readonly slug: string;
+  readonly description: string;
+}
+
+export interface Review {
+  readonly sessionId: string;
+  readonly date: string;
+  readonly reviewedBy: string | null;
+  readonly formatVersion: number | null;
+  readonly overallMd: string | null;
+  readonly overallPointsText: string | null;
+  readonly entries: Readonly<Record<string, ReviewEntry>>;
+  readonly recommendations: readonly Recommendation[];
+  readonly questionCorrections: readonly QuestionCorrection[];
+  readonly newErrorTypes: readonly NewErrorTypeSuggestion[];
+  readonly notices: readonly ReviewNotice[];
+  readonly path: string | null;
+}

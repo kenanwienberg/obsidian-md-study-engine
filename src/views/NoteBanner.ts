@@ -131,9 +131,7 @@ export async function renderNoteBanner(
   }
 
   // docType === "session"
-  const cachedFm = plugin.app.metadataCache.getFileCache(file)?.frontmatter as
-    | Record<string, unknown>
-    | undefined;
+  const cachedFm = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   const rawStatus = typeof cachedFm?.["status"] === "string" ? cachedFm["status"].trim() : "";
   const isLikelyInProgress = rawStatus === "in_progress" || rawStatus === "in_bearbeitung";
 
@@ -305,11 +303,13 @@ function renderQuizCover(
       text: "Copy fix prompt for agent",
       cls: "mod-cta",
     });
-    copyBtn.addEventListener("click", async () => {
-      const paths = plugin.vaultService.getStudyPaths();
-      const prompt = buildFixQuizPrompt(file.path, errors, paths.formatFile);
-      await navigator.clipboard.writeText(prompt);
-      new Notice("Fix prompt copied to clipboard.");
+    copyBtn.addEventListener("click", () => {
+      void (async () => {
+        const paths = plugin.vaultService.getStudyPaths();
+        const prompt = buildFixQuizPrompt(file.path, errors, paths.formatFile);
+        await navigator.clipboard.writeText(prompt);
+        new Notice("Fix prompt copied to clipboard.");
+      })();
     });
 
     const inspectBtn = actions.createEl("button", { text: "Inspect all errors" });
@@ -493,11 +493,13 @@ function renderRawQuizBanner(
       text: "Copy fix prompt",
       cls: "mod-cta mse-btn-sm",
     });
-    copyBtn.addEventListener("click", async () => {
-      const paths = plugin.vaultService.getStudyPaths();
-      const prompt = buildFixQuizPrompt(file.path, errors, paths.formatFile);
-      await navigator.clipboard.writeText(prompt);
-      new Notice("Fix prompt copied to clipboard.");
+    copyBtn.addEventListener("click", () => {
+      void (async () => {
+        const paths = plugin.vaultService.getStudyPaths();
+        const prompt = buildFixQuizPrompt(file.path, errors, paths.formatFile);
+        await navigator.clipboard.writeText(prompt);
+        new Notice("Fix prompt copied to clipboard.");
+      })();
     });
   }
 
@@ -564,8 +566,8 @@ function renderRawSessionBanner(
       text: "Copy agent grading prompt",
       cls: "mod-cta mse-btn-sm",
     });
-    copyBtn.addEventListener("click", async () => {
-      await plugin.copyGradingPromptForSession(session.sessionId, file.path);
+    copyBtn.addEventListener("click", () => {
+      void plugin.copyGradingPromptForSession(session.sessionId, file.path);
     });
   }
 

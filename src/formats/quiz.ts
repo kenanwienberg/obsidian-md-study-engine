@@ -12,6 +12,7 @@ import {
   parseNumber,
   parseProperty,
   parseTagsList,
+  scalarToString,
   splitSections,
   subsectionContent,
 } from "./common";
@@ -185,7 +186,7 @@ export function parseQuiz(text: string, path: string | null = null): Quiz {
   let source: string | null = null;
   const sourceRaw = hasOwn(fm, "source") ? fm["source"] : fm["quelle"];
   if (sourceRaw !== null && sourceRaw !== undefined) {
-    const trimmed = String(sourceRaw).trim();
+    const trimmed = scalarToString(sourceRaw).trim();
     source = trimmed !== "" ? trimmed : null;
   }
 

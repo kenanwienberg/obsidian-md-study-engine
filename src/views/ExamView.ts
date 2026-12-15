@@ -137,7 +137,7 @@ export class ExamView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.registerDomEvent(document, "keydown", (evt: KeyboardEvent) => {
+    this.registerDomEvent(activeDocument, "keydown", (evt: KeyboardEvent) => {
       this.handleKeydown(evt);
     });
   }
@@ -1023,17 +1023,19 @@ export class ExamView extends ItemView {
       text: "Copy agent grading prompt",
       cls: "mod-cta",
     });
-    copyPromptBtn.addEventListener("click", async () => {
+    copyPromptBtn.addEventListener("click", () => {
       if (this.sessionFile) {
-        await this.plugin.copyGradingPromptForSession(session.sessionId, this.sessionFile.path);
+        void this.plugin.copyGradingPromptForSession(session.sessionId, this.sessionFile.path);
       }
     });
 
     if (this.sessionFile) {
       const openSessionBtn = handoffBtns.createEl("button", { text: "Open session note" });
-      openSessionBtn.addEventListener("click", async () => {
-        const leaf = this.app.workspace.getLeaf("tab");
-        await leaf.openFile(this.sessionFile!);
+      openSessionBtn.addEventListener("click", () => {
+        if (this.sessionFile) {
+          const leaf = this.app.workspace.getLeaf("tab");
+          void leaf.openFile(this.sessionFile);
+        }
       });
     }
 

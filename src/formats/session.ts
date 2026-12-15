@@ -12,6 +12,7 @@ import {
   parseNumber,
   parseProperty,
   parseTagsList,
+  scalarToString,
   splitSections,
   subsectionContent,
   valueAsIsoString,
@@ -349,11 +350,12 @@ export function parseSession(text: string, path: string | null = null): Session 
 
   const reqStr = (primary: string, legacy: string, isIso = false): string => {
     const val = hasOwn(fm, primary) ? fm[primary] : fm[legacy];
-    if (val === null || val === undefined || String(val).trim() === "") {
+    const str = scalarToString(val).trim();
+    if (val === null || val === undefined || str === "") {
       errors.push(createFormatError(`Required frontmatter field '${primary}' is missing.`, path, 2));
       return "";
     }
-    return isIso ? valueAsIsoString(val) : String(val).trim();
+    return isIso ? valueAsIsoString(val) : str;
   };
 
   const sessionId = reqStr("session_id", "sitzung_id");
@@ -361,7 +363,7 @@ export function parseSession(text: string, path: string | null = null): Session 
   const quizTitle = reqStr("quiz_title", "quiz_titel");
   const startedAt = reqStr("started_at", "start", true);
 
-  const modeRaw = String(hasOwn(fm, "mode") ? (fm["mode"] ?? "") : (fm["modus"] ?? "")).trim();
+  const modeRaw = scalarToString(hasOwn(fm, "mode") ? fm["mode"] : fm["modus"]).trim();
   let mode: SessionMode = "exam";
   if (MODE_ALIAS_MAP[modeRaw] === undefined) {
     errors.push(
@@ -371,7 +373,7 @@ export function parseSession(text: string, path: string | null = null): Session 
     mode = MODE_ALIAS_MAP[modeRaw]!;
   }
 
-  const statusRaw = String(fm["status"] ?? "").trim();
+  const statusRaw = scalarToString(fm["status"]).trim();
   let status: SessionStatus = "in_progress";
   if (STATUS_ALIAS_MAP[statusRaw] === undefined) {
     errors.push(
@@ -411,7 +413,7 @@ export function parseSession(text: string, path: string | null = null): Session 
   const timeMin = optInt("time_min", "zeit_min");
   const overtimeS = optInt("overtime_s", "zeit_ueberschritten_s");
   const durationS = optInt("duration_s", "dauer_s");
-  const appVersion = String(fm["app_version"] ?? DEFAULT_APP_VERSION).trim();
+  const appVersion = scalarToString(fm["app_version"]).trim() || DEFAULT_APP_VERSION;
 
   const { sections } = splitSections(body);
   const answers: Answer[] = [];

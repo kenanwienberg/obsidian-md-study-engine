@@ -55,17 +55,19 @@ export class ValidationModal extends Modal {
           text: "Open note",
           cls: "mse-btn-sm",
         });
-        openBtn.addEventListener("click", async () => {
-          const firstLine = group.errors.find((e) => e.line !== null)?.line ?? 1;
-          if (this.onOpenNote) {
-            await this.onOpenNote(group.file!, firstLine);
-          } else {
-            const leaf = this.app.workspace.getLeaf(false);
-            await leaf.openFile(group.file!, {
-              eState: { line: Math.max(0, firstLine - 1) },
-            });
-          }
-          this.close();
+        openBtn.addEventListener("click", () => {
+          void (async () => {
+            const firstLine = group.errors.find((e) => e.line !== null)?.line ?? 1;
+            if (this.onOpenNote) {
+              await this.onOpenNote(group.file!, firstLine);
+            } else {
+              const leaf = this.app.workspace.getLeaf(false);
+              await leaf.openFile(group.file!, {
+                eState: { line: Math.max(0, firstLine - 1) },
+              });
+            }
+            this.close();
+          })();
         });
       }
 
@@ -73,10 +75,12 @@ export class ValidationModal extends Modal {
         text: "Copy fix prompt for agent",
         cls: "mod-cta mse-btn-sm",
       });
-      copyBtn.addEventListener("click", async () => {
-        const prompt = buildFixQuizPrompt(group.filePath, group.errors, this.formatFilePath);
-        await navigator.clipboard.writeText(prompt);
-        new Notice("Fix prompt copied to clipboard.");
+      copyBtn.addEventListener("click", () => {
+        void (async () => {
+          const prompt = buildFixQuizPrompt(group.filePath, group.errors, this.formatFilePath);
+          await navigator.clipboard.writeText(prompt);
+          new Notice("Fix prompt copied to clipboard.");
+        })();
       });
 
       const ul = card.createEl("ul", { cls: "mse-error-ul" });

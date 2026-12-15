@@ -3,13 +3,17 @@ import {
   type FormatError,
   FormatException,
   type Quiz,
+  type Review,
   type Session,
+  type SessionScoreSummary,
   checkQuizzesUniqueness,
+  computeSessionScore,
   createSessionFromQuiz,
   detectDocumentType,
   formatLocalIsoTimestamp,
   generateSessionIdBase,
   parseQuiz,
+  parseReview,
   parseSession,
   writeSession,
 } from "./formats";
@@ -38,6 +42,20 @@ export interface SessionFileEntry {
   readonly file: TFile;
   readonly session: Session | null;
   readonly errors: readonly FormatError[];
+}
+
+export interface ReviewLookupResult {
+  readonly file: TFile;
+  readonly review: Review | null;
+  readonly errors: readonly FormatError[];
+}
+
+export interface SubmittedSessionSummaryEntry {
+  readonly file: TFile;
+  readonly session: Session;
+  readonly reviewFile: TFile | null;
+  readonly review: Review | null;
+  readonly score: SessionScoreSummary;
 }
 
 export interface InitializeResult {
@@ -128,11 +146,11 @@ export class VaultService {
     if (!cache) {
       return undefined;
     }
-    const fm = cache.frontmatter as Record<string, unknown> | undefined;
+    const fm = cache.frontmatter;
     if (!fm) {
       return null;
     }
-    const raw = fm["exam"] !== undefined ? fm["exam"] : fm["lernapp"];
+    const raw: unknown = fm["exam"] !== undefined ? fm["exam"] : fm["lernapp"];
     if (typeof raw !== "string") {
       return null;
     }
@@ -300,6 +318,128 @@ export class VaultService {
         ],
       };
     }
+  }
+
+  /** Parse a single review file with fault tolerance for per-answer entries. */
+  async loadReviewFile(file: TFile, session: Session | null = null): Promise<ReviewLookupResult> {
+    const content = await this.app.vault.read(file);
+    try {
+      return { file, review: parseReview(content, file.path, session), errors: [] };
+    } catch (err: unknown) {
+      if (err instanceof FormatException) {
+        return { file, review: null, errors: err.errors };
+      }
+      return {
+        file,
+        review: null,
+        errors: [
+          {
+            message: err instanceof Error ? err.message : String(err),
+            path: file.path,
+            line: null,
+            questionId: null,
+          },
+        ],
+      };
+    }
+  }
+
+  /** Locate and parse a matching review file (`reviews/<session_id>.md`) for a submitted session. */
+  async findReviewForSession(
+    session: Session,
+    sessionFilePath: string,
+  ): Promise<ReviewLookupResult | null> {
+    const primaryReviewsDir = this.getReviewsDirForSession(sessionFilePath);
+    const centralReviewsDir = this.getStudyPaths().reviewsDir;
+
+    const candidatePaths = new Set<string>([
+      normalizePath(joinVaultPath(primaryReviewsDir, `${session.sessionId}.md`)),
+      normalizePath(joinVaultPath(centralReviewsDir, `${session.sessionId}.md`)),
+    ]);
+
+    for (const candidate of candidatePaths) {
+      const abstract = this.app.vault.getAbstractFileByPath(candidate);
+      if (abstract instanceof TFile) {
+        return this.loadReviewFile(abstract, session);
+      }
+    }
+
+    // Fallback: scan cached review notes matching session_id / sitzung_id anywhere in vault
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (this.getCachedDocumentType(file) !== "review") {
+        continue;
+      }
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
+      if (typeof sid === "string" && sid.trim() === session.sessionId) {
+        return this.loadReviewFile(file, session);
+      }
+      if (file.basename === session.sessionId) {
+        return this.loadReviewFile(file, session);
+      }
+    }
+
+    return null;
+  }
+
+  /** Find a session file anywhere in the vault matching the given `session_id`. */
+  async findSessionById(sessionId: string): Promise<TFile | null> {
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (this.getCachedDocumentType(file) !== "session") {
+        continue;
+      }
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
+      if (typeof sid === "string" && sid.trim() === sessionId) {
+        return file;
+      }
+      if (file.basename === sessionId) {
+        return file;
+      }
+    }
+    return null;
+  }
+
+  /** Discover recent submitted sessions (with matching review status & score) for Study Hub. */
+  async discoverRecentSubmittedSessions(limit = 6): Promise<SubmittedSessionSummaryEntry[]> {
+    const markdownFiles = this.app.vault.getMarkdownFiles();
+    const candidates: Array<{ file: TFile; session: Session }> = [];
+
+    for (const file of markdownFiles) {
+      if (this.getCachedDocumentType(file) !== "session") {
+        continue;
+      }
+      const content = await this.app.vault.cachedRead(file);
+      try {
+        const session = parseSession(content, file.path);
+        if (session.status === "submitted") {
+          candidates.push({ file, session });
+        }
+      } catch {
+        // Skip malformed session files in recent list
+      }
+    }
+
+    candidates.sort((a, b) => {
+      const timeA = a.session.submittedAt ?? a.session.startedAt;
+      const timeB = b.session.submittedAt ?? b.session.startedAt;
+      return timeB.localeCompare(timeA);
+    });
+
+    const top = candidates.slice(0, limit);
+    const results: SubmittedSessionSummaryEntry[] = [];
+    for (const item of top) {
+      const reviewLookup = await this.findReviewForSession(item.session, item.file.path);
+      const review = reviewLookup?.review ?? null;
+      results.push({
+        file: item.file,
+        session: item.session,
+        reviewFile: reviewLookup?.file ?? null,
+        review,
+        score: computeSessionScore(item.session, review),
+      });
+    }
+    return results;
   }
 
   /** Ensure every segment of a vault-relative folder path exists. */

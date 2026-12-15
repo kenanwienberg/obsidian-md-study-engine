@@ -49,7 +49,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
         "Open the interactive landing page to view how the agent-first workflow works, copy AI agent prompts, manage files, and launch quizzes.",
       )
       .addButton((btn) =>
-        btn.setButtonText("Open Study Hub").onClick(() => {
+        btn.setButtonText("Open study hub").onClick(() => {
           void this.plugin.openHubView();
         }),
       );
@@ -164,7 +164,6 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
         slider
           .setLimits(300, 3000, 100)
           .setValue(this.plugin.settings.autosaveDelayMs)
-          .setDynamicTooltip()
           .onChange(async (value) => {
             this.plugin.settings.autosaveDelayMs = value;
             await this.plugin.saveSettings();

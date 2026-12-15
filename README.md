@@ -1,30 +1,53 @@
-# MD Study Engine (Obsidian Plugin)
+# MD Study Engine
 
 An **agent-first**, local-first Markdown mock exam engine natively inside Obsidian — zero Python, zero local server, zero mandatory API keys.
 
 ## How It Works (3-Step Loop)
 
-1. **Your AI Agent creates mock exams inside each subject folder (`<subject>/quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the neutral shared `md-study-engine/AGENTS.md` and `FORMAT.md` so each subject-specific AI project stays 100% isolated from other courses.
-2. **Take exams distraction-free in Obsidian (`<subject>/sessions/*.md`):** Quiz notes are discovered vault-wide and open behind a **spoiler-free cover** so answer keys and solutions are never accidentally revealed. Launch into `ExamView` with MC shuffling, multi-select, free-text, own-words flashcards, timer, keyboard shortcuts, and vault autosave.
-3. **Your AI Agent grades & coaches (`<subject>/reviews/*.md`):** Submitting auto-grades MC with a clear visual diff and gives you a **1-click grading prompt** pointing your agent to your session file and `FORMAT.md` (your agent decides whether to track recurring mistakes per subject or centrally).
+1. **Your AI agent creates mock exams inside each subject folder (`<subject>/quizzes/*.md`):** Point Claude Code, Cowork, Antigravity, Codex, or Cursor to the neutral shared `md-study-engine/AGENTS.md` and `FORMAT.md` so each subject-specific AI project stays 100% isolated from other courses.
+2. **Take exams distraction-free in Obsidian (`<subject>/sessions/*.md`):** Quiz notes are discovered vault-wide and open behind a **spoiler-free cover** so answer keys and solutions are never accidentally revealed. Launch into the exam view with MC shuffling, multi-select, free-text, own-words flashcards, timer, keyboard shortcuts, and vault autosave.
+3. **Your AI agent grades & coaches (`<subject>/reviews/*.md`):** Submitting auto-grades MC with a clear visual diff and gives you a **1-click grading prompt** pointing your agent to your session file and `FORMAT.md` (your agent decides whether to track recurring mistakes per subject or centrally).
 
 ## Features
 
-- **Interactive Study Hub & Landing Page:** Opens once on first install (and anytime via the graduation-cap ribbon icon). Explains the workflow, auto-detects existing study folders (including legacy German `quizze/` / `sitzungen/` / `bewertungen/` layouts), initializes `FORMAT.md`, `AGENTS.md`, and an optional starter demo quiz, and provides 1-click AI agent prompts.
-- **Spoiler-Free Note Cover:** Clicking any `exam: quiz` (or `in_progress` session) note displays a clean start/resume screen instead of exposing `[x]` markers or `### Solution`. One click reveals raw Markdown whenever you want to edit.
-- **Distraction-Free `ExamView`:** Native Obsidian `MarkdownRenderer` (LaTeX, Mermaid, tables, code blocks, callouts, `[[Wikilinks]]`), strict spoiler protection while `in_progress`, countdown/overtime timer, question navigator, `Cmd/Ctrl+S` + `1–9` shortcuts, and serialized Vault autosave.
-- **Strict Validation + Fix Prompts:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**.
+- **Interactive Study Hub & onboarding:** Opens once on first install (and anytime via the graduation-cap ribbon icon or command palette). Explains the workflow, auto-detects existing study folders, initializes `FORMAT.md`, `AGENTS.md`, and an optional starter demo quiz, and provides 1-click AI agent prompts.
+- **Spoiler-free note cover:** Clicking any `exam: quiz` (or `in_progress` session) note displays a clean start/resume screen instead of exposing `[x]` markers or `### Solution`. One click reveals raw Markdown whenever you want to edit.
+- **Distraction-free exam view:** Native Obsidian `MarkdownRenderer` (LaTeX, Mermaid, tables, code blocks, callouts, `[[Wikilinks]]`), strict spoiler protection while `in_progress`, countdown/overtime timer, question navigator, `Cmd/Ctrl+S` + `1–9` shortcuts, and serialized Vault autosave.
+- **Strict validation + fix prompts:** Pinpoints exact file/line/`question_id` errors with a 1-click **Copy fix prompt for agent**.
+- **Desktop & mobile compatible:** Pure TypeScript/Obsidian API — no Node.js or Electron dependencies.
 
-## Installation (via BRAT)
+## Privacy & Local-First Design
 
-1. Install **BRAT** (by TfTHacker) from *Settings → Community plugins → Browse*.
+MD Study Engine runs **100% locally** inside your vault. It makes **no network requests**, collects **no telemetry**, requires **no accounts or API keys**, and only reads/writes plain Markdown notes inside your Obsidian vault.
+
+## Installation
+
+### From Community Plugins (once listed)
+
+1. Open *Settings → Community plugins → Browse*.
+2. Search for **MD Study Engine**, install, and enable it.
+
+### Via BRAT (Beta / Early Access)
+
+1. Install **BRAT** from *Settings → Community plugins → Browse*.
 2. Open BRAT settings → **Add beta plugin** → enter `kenanwienberg/obsidian-md-study-engine`.
-3. Enable **MD Study Engine** under *Settings → Community plugins* — the **Study Hub** landing page opens automatically to guide you through setup.
+3. Enable **MD Study Engine** under *Settings → Community plugins*.
+
+### Manual Installation
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/kenanwienberg/obsidian-md-study-engine/releases/latest).
+2. Copy them into `<your-vault>/.obsidian/plugins/md-study-engine/`.
+3. Reload Obsidian and enable **MD Study Engine** under *Settings → Community plugins*.
 
 ## Development
 
 ```bash
 npm install
+npm run lint
 npm test
 npm run build
 ```
+
+## License
+
+[MIT](LICENSE)

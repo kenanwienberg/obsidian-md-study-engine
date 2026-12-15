@@ -106,11 +106,13 @@ export class HubView extends ItemView {
         text: `Use "${suggestedFolder}"`,
         cls: "mod-cta mse-btn-sm",
       });
-      useBtn.addEventListener("click", async () => {
-        this.plugin.settings.studyFolder = suggestedFolder;
-        await this.plugin.saveSettings();
-        new Notice(`Study folder set to "${suggestedFolder}".`);
-        await this.render();
+      useBtn.addEventListener("click", () => {
+        void (async () => {
+          this.plugin.settings.studyFolder = suggestedFolder;
+          await this.plugin.saveSettings();
+          new Notice(`Study folder set to "${suggestedFolder}".`);
+          await this.render();
+        })();
       });
     }
 
@@ -219,10 +221,10 @@ export class HubView extends ItemView {
       chip.createSpan({ cls: "mse-file-chip-icon", text: item.exists ? "✓" : "○" });
       chip.createSpan({ text: item.label });
       if (item.exists) {
-        chip.addEventListener("click", async () => {
+        chip.addEventListener("click", () => {
           const file = this.app.vault.getAbstractFileByPath(item.path);
           if (file instanceof TFile) {
-            await this.app.workspace.getLeaf("tab").openFile(file);
+            void this.app.workspace.getLeaf("tab").openFile(file);
           }
         });
       }
@@ -245,29 +247,33 @@ export class HubView extends ItemView {
         : "Initialize agent files",
       cls: status.allReady ? "" : "mod-cta",
     });
-    initBtn.addEventListener("click", async () => {
-      const result = await this.plugin.vaultService.initializeAgentFiles({
-        includeStarterQuiz: starterCheck.checked,
-      });
-      if (result.created.length === 0) {
-        new Notice("All selected folders and files already exist.");
-      } else {
-        new Notice(
-          `Initialized ${result.created.length} item(s) in "${result.studyFolder || "/"}".`,
-        );
-      }
-      await this.render();
+    initBtn.addEventListener("click", () => {
+      void (async () => {
+        const result = await this.plugin.vaultService.initializeAgentFiles({
+          includeStarterQuiz: starterCheck.checked,
+        });
+        if (result.created.length === 0) {
+          new Notice("All selected folders and files already exist.");
+        } else {
+          new Notice(
+            `Initialized ${result.created.length} item(s) in "${result.studyFolder || "/"}".`,
+          );
+        }
+        await this.render();
+      })();
     });
 
     const copyFirstPromptBtn = btnRow.createEl("button", {
       text: "Copy prompt: Create quiz with AI agent",
       cls: status.allReady ? "mod-cta" : "",
     });
-    copyFirstPromptBtn.addEventListener("click", async () => {
-      const latestPaths = this.plugin.vaultService.getStudyPaths();
-      const prompt = buildFirstQuizPrompt(latestPaths, this.plugin.settings.sessionStorageMode);
-      await navigator.clipboard.writeText(prompt);
-      new Notice("Agent quiz-creation prompt copied to clipboard.");
+    copyFirstPromptBtn.addEventListener("click", () => {
+      void (async () => {
+        const latestPaths = this.plugin.vaultService.getStudyPaths();
+        const prompt = buildFirstQuizPrompt(latestPaths, this.plugin.settings.sessionStorageMode);
+        await navigator.clipboard.writeText(prompt);
+        new Notice("Agent quiz-creation prompt copied to clipboard.");
+      })();
     });
 
     // Section: In-Progress Sessions
@@ -430,8 +436,8 @@ export class HubView extends ItemView {
             cls: "mse-btn-sm",
             attr: { title: "Open quiz note" },
           });
-          openBtn.addEventListener("click", async () => {
-            await this.app.workspace.getLeaf("tab").openFile(entry.file);
+          openBtn.addEventListener("click", () => {
+            void this.app.workspace.getLeaf("tab").openFile(entry.file);
           });
 
           const startBtn = actions.createEl("button", {

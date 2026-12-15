@@ -37,7 +37,7 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     this.addSettingTab(new MdStudyEngineSettingTab(this.app, this));
 
-    this.addRibbonIcon("graduation-cap", "MD Study Engine: Open Study Hub", () => {
+    this.addRibbonIcon("graduation-cap", "MD Study Engine: Open study hub", () => {
       void this.openHubView();
     });
 
@@ -333,7 +333,7 @@ export default class MdStudyEnginePlugin extends Plugin {
     // Reuse an already-open ExamView tab if it shows the exact same session
     if (state.sessionPath) {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_EXAM)) {
-        const existingState = leaf.getViewState().state as ExamViewState | undefined;
+        const existingState = leaf.getViewState().state;
         if (existingState?.sessionPath === state.sessionPath) {
           this.app.workspace.setActiveLeaf(leaf, { focus: true });
           return;
