@@ -1368,9 +1368,30 @@
   font-size: var(--font-ui-small);
 }
 
+.mse-mixer-subject-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .mse-mixer-folder-name {
-  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+}
+
+.mse-mixer-subject-path {
+  font-weight: 400;
   font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mse-mixer-subject-summary {
+  flex: 0 0 auto;
+  font-weight: 400;
+  white-space: nowrap;
 }
 
 .mse-mixer-quiz-items {

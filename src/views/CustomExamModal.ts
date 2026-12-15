@@ -3,10 +3,13 @@ import {
   type CustomExamTargetMode,
   type QuestionType,
   type Quiz,
+  type SubjectGroup,
+  SubjectSelection,
   buildCustomExamQuiz,
   collectAvailableTags,
   filterQuestionsForCustomExam,
   formatNumber,
+  groupBySubject,
   summarizeQuestionPool,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
@@ -16,13 +19,22 @@ interface ValidQuizEntry {
   readonly entry: QuizFileEntry;
   readonly quiz: Quiz;
   readonly folder: string;
+  /** Subject grouping key (see `resolveQuizSubject`); also used for balanced multi-subject draws. */
+  readonly subjectKey: string;
+}
+
+interface SubjectRowRefs {
+  readonly group: SubjectGroup<ValidQuizEntry>;
+  readonly input: HTMLInputElement;
+  readonly summaryEl: HTMLElement;
 }
 
 export class CustomExamModal extends Modal {
   private readonly plugin: MdStudyEnginePlugin;
   private readonly validEntries: readonly ValidQuizEntry[];
-
-  private selectedQuizIds: Set<string>;
+  private readonly subjectGroups: readonly SubjectGroup<ValidQuizEntry>[];
+  /** Starts empty: the user picks subjects explicitly (see tests/custom-exam-modal.test.ts). */
+  private readonly selection: SubjectSelection;
   private selectedTypes: Set<QuestionType> = new Set(["mc", "free", "card"]);
   private selectedTags: Set<string> = new Set();
 
@@ -44,20 +56,38 @@ export class CustomExamModal extends Modal {
   private balanceWrapEl: HTMLElement | null = null;
   private startBtnEl: HTMLButtonElement | null = null;
   private quizCheckboxes: Map<string, HTMLInputElement> = new Map();
-  private folderCheckboxes: Map<string, { input: HTMLInputElement; quizIds: string[] }> = new Map();
+  private subjectRows: Map<string, SubjectRowRefs> = new Map();
 
   constructor(app: App, plugin: MdStudyEnginePlugin, entries: readonly QuizFileEntry[]) {
     super(app);
     this.plugin = plugin;
-    this.validEntries = entries
+    const valid = entries
       .filter((e): e is QuizFileEntry & { quiz: Quiz } => e.quiz !== null)
-      .map((entry) => ({
-        entry,
-        quiz: entry.quiz,
-        folder: entry.folder || "/",
-      }));
+      .map((entry) => ({ entry, quiz: entry.quiz, folder: entry.folder || "/" }));
 
-    this.selectedQuizIds = new Set(this.validEntries.map((v) => v.quiz.quizId));
+    // Use the real vault path for folder-based subject detection.
+    const groups = groupBySubject(valid, (v) => ({
+      title: v.quiz.title,
+      path: v.entry.file.path,
+    }));
+    const subjectKeyByQuizId = new Map<string, string>();
+    for (const g of groups) {
+      for (const item of g.items) subjectKeyByQuizId.set(item.quiz.quizId, g.key);
+    }
+
+    this.validEntries = valid.map((v) => ({
+      ...v,
+      subjectKey: subjectKeyByQuizId.get(v.quiz.quizId) ?? v.folder,
+    }));
+    const byId = new Map(this.validEntries.map((v) => [v.quiz.quizId, v]));
+    this.subjectGroups = groups.map((g) => ({
+      ...g,
+      items: g.items.map((i) => byId.get(i.quiz.quizId) ?? { ...i, subjectKey: g.key }),
+    }));
+
+    this.selection = new SubjectSelection(
+      new Map(this.subjectGroups.map((g) => [g.key, g.items.map((i) => i.quiz.quizId)])),
+    );
   }
 
   onOpen(): void {
@@ -83,102 +113,29 @@ export class CustomExamModal extends Modal {
       text: "Mix questions across subjects, question types, and tags in memory — supports point budgets (1 pt = 1 min) and balanced multi-subject exams (e.g. 2 × 60 pts = 120 min).",
     });
 
-    // 1. Source quizzes grouped by folder
+    // 1. Subjects first; individual quizzes (lectures) only on demand. Nothing is pre-selected.
     const sourcesSection = contentEl.createDiv({ cls: "mse-mixer-section" });
     const sourcesHead = sourcesSection.createDiv({ cls: "mse-mixer-section-head" });
     sourcesHead.createEl("strong", { text: "Subjects & source quizzes" });
     const bulkBtns = sourcesHead.createDiv({ cls: "mse-btn-row" });
 
-    const selectAllBtn = bulkBtns.createEl("button", { text: "Select all", cls: "mse-btn-sm" });
-    selectAllBtn.addEventListener("click", () => {
-      for (const item of this.validEntries) {
-        this.selectedQuizIds.add(item.quiz.quizId);
-      }
-      this.syncQuizCheckboxElements();
-      this.refreshTagsUI();
-      this.refreshMatchSummary();
+    const clearAllBtn = bulkBtns.createEl("button", {
+      text: "Clear",
+      cls: "mse-btn-sm",
+      attr: { type: "button" },
     });
-
-    const clearAllBtn = bulkBtns.createEl("button", { text: "Clear", cls: "mse-btn-sm" });
     clearAllBtn.addEventListener("click", () => {
-      this.selectedQuizIds.clear();
+      this.selection.clear();
       this.selectedTags.clear();
-      this.syncQuizCheckboxElements();
-      this.refreshTagsUI();
-      this.refreshMatchSummary();
+      this.onSelectionChanged();
     });
-
-    const folderGroups = new Map<string, ValidQuizEntry[]>();
-    for (const item of this.validEntries) {
-      const list = folderGroups.get(item.folder);
-      if (list) {
-        list.push(item);
-      } else {
-        folderGroups.set(item.folder, [item]);
-      }
-    }
 
     const sourcesList = sourcesSection.createDiv({ cls: "mse-mixer-sources" });
+    this.subjectRows.clear();
     this.quizCheckboxes.clear();
-    this.folderCheckboxes.clear();
 
-    for (const [folder, items] of folderGroups.entries()) {
-      const groupEl = sourcesList.createDiv({ cls: "mse-mixer-folder-group" });
-      const folderQuizIds = items.map((i) => i.quiz.quizId);
-
-      const folderLabel = groupEl.createEl("label", { cls: "mse-mixer-folder-row" });
-      const folderInput = folderLabel.createEl("input", { attr: { type: "checkbox" } });
-      folderInput.checked = true;
-      folderLabel.createSpan({ cls: "mse-mixer-folder-name", text: folder });
-      const folderQCount = items.reduce((sum, i) => sum + i.quiz.questions.length, 0);
-      const folderPts = items.reduce(
-        (sum, i) => sum + i.quiz.questions.reduce((qs, q) => qs + q.points, 0),
-        0,
-      );
-      folderLabel.createSpan({
-        cls: "mse-muted",
-        text: `(${folderQCount} q · ${formatNumber(folderPts)} pts)`,
-      });
-
-      this.folderCheckboxes.set(folder, { input: folderInput, quizIds: folderQuizIds });
-
-      folderInput.addEventListener("change", () => {
-        for (const qid of folderQuizIds) {
-          if (folderInput.checked) {
-            this.selectedQuizIds.add(qid);
-          } else {
-            this.selectedQuizIds.delete(qid);
-          }
-        }
-        this.syncQuizCheckboxElements();
-        this.refreshTagsUI();
-        this.refreshMatchSummary();
-      });
-
-      const itemsWrap = groupEl.createDiv({ cls: "mse-mixer-quiz-items" });
-      for (const item of items) {
-        const qLabel = itemsWrap.createEl("label", { cls: "mse-mixer-quiz-row" });
-        const qInput = qLabel.createEl("input", { attr: { type: "checkbox" } });
-        qInput.checked = true;
-        qLabel.createSpan({ text: item.quiz.title });
-        const quizPts = item.quiz.questions.reduce((sum, q) => sum + q.points, 0);
-        qLabel.createSpan({
-          cls: "mse-muted",
-          text: `${item.quiz.questions.length} q · ${formatNumber(quizPts)} pts`,
-        });
-
-        this.quizCheckboxes.set(item.quiz.quizId, qInput);
-        qInput.addEventListener("change", () => {
-          if (qInput.checked) {
-            this.selectedQuizIds.add(item.quiz.quizId);
-          } else {
-            this.selectedQuizIds.delete(item.quiz.quizId);
-          }
-          this.syncFolderCheckboxStates();
-          this.refreshTagsUI();
-          this.refreshMatchSummary();
-        });
-      }
+    for (const group of this.subjectGroups) {
+      this.renderSubjectGroup(sourcesList, group);
     }
 
     // 2. Question types
@@ -315,7 +272,7 @@ export class CustomExamModal extends Modal {
     const balanceCheck = balanceLabel.createEl("input", { attr: { type: "checkbox" } });
     balanceCheck.checked = this.balanceByFolder;
     balanceLabel.createSpan({
-      text: "Balance evenly across selected subject folders (ideal for 2 × 60 pt combined exams)",
+      text: "Balance evenly across selected subjects (ideal for 2 × 60 pt combined exams)",
     });
     balanceCheck.addEventListener("change", () => {
       this.balanceByFolder = balanceCheck.checked;
@@ -350,6 +307,7 @@ export class CustomExamModal extends Modal {
     });
 
     this.syncTargetControls();
+    this.syncSelectionElements();
     this.refreshTagsUI();
     this.refreshMatchSummary();
   }
@@ -382,21 +340,80 @@ export class CustomExamModal extends Modal {
   }
 
   private getSelectedQuizzes(): ValidQuizEntry[] {
-    return this.validEntries.filter((v) => this.selectedQuizIds.has(v.quiz.quizId));
+    return this.validEntries.filter((v) => this.selection.isQuizSelected(v.quiz.quizId));
   }
 
-  private syncQuizCheckboxElements(): void {
-    for (const [quizId, input] of this.quizCheckboxes.entries()) {
-      input.checked = this.selectedQuizIds.has(quizId);
+  private renderSubjectGroup(parent: HTMLElement, group: SubjectGroup<ValidQuizEntry>): void {
+    const groupEl = parent.createDiv({ cls: "mse-mixer-folder-group" });
+    const subjectLabel = groupEl.createEl("label", { cls: "mse-mixer-folder-row" });
+    const subjectInput = subjectLabel.createEl("input", { attr: { type: "checkbox" } });
+    subjectInput.checked = false;
+    const nameWrap = subjectLabel.createDiv({ cls: "mse-mixer-subject-text" });
+    const folderHint = group.folder || "Vault root";
+    nameWrap.createSpan({
+      cls: "mse-mixer-folder-name",
+      text: group.name,
+      attr: { title: folderHint },
+    });
+    nameWrap.createDiv({ cls: "mse-mixer-subject-path", text: folderHint });
+    const summaryEl = subjectLabel.createSpan({ cls: "mse-muted mse-mixer-subject-summary" });
+
+    subjectInput.addEventListener("change", () => {
+      this.selection.setSubject(group.key, subjectInput.checked);
+      this.onSelectionChanged();
+    });
+    this.subjectRows.set(group.key, { group, input: subjectInput, summaryEl });
+
+    const itemsWrap = groupEl.createDiv({ cls: "mse-mixer-quiz-items" });
+
+    for (const item of group.items) {
+      const qLabel = itemsWrap.createEl("label", { cls: "mse-mixer-quiz-row" });
+      const qInput = qLabel.createEl("input", { attr: { type: "checkbox" } });
+      qInput.checked = false;
+      qLabel.createSpan({ text: item.quiz.title });
+      const quizPts = item.quiz.questions.reduce((sum, q) => sum + q.points, 0);
+      qLabel.createSpan({
+        cls: "mse-muted",
+        text: `${item.quiz.questions.length} q · ${formatNumber(quizPts)} pts`,
+      });
+
+      this.quizCheckboxes.set(item.quiz.quizId, qInput);
+      qInput.addEventListener("change", () => {
+        this.selection.setQuiz(item.quiz.quizId, qInput.checked);
+        this.onSelectionChanged();
+      });
     }
-    this.syncFolderCheckboxStates();
   }
 
-  private syncFolderCheckboxStates(): void {
-    for (const { input, quizIds } of this.folderCheckboxes.values()) {
-      const selectedCount = quizIds.filter((id) => this.selectedQuizIds.has(id)).length;
-      input.checked = selectedCount === quizIds.length && quizIds.length > 0;
-      input.indeterminate = selectedCount > 0 && selectedCount < quizIds.length;
+  private onSelectionChanged(): void {
+    this.syncSelectionElements();
+    this.refreshTagsUI();
+    this.refreshMatchSummary();
+  }
+
+  private syncSelectionElements(): void {
+    for (const [quizId, input] of this.quizCheckboxes.entries()) {
+      input.checked = this.selection.isQuizSelected(quizId);
+    }
+    for (const { group, input, summaryEl } of this.subjectRows.values()) {
+      const state = this.selection.subjectState(group.key);
+      input.checked = state === "all";
+      input.indeterminate = state === "some";
+
+      const items =
+        state === "some"
+          ? group.items.filter((i) => this.selection.isQuizSelected(i.quiz.quizId))
+          : group.items;
+      const qCount = items.reduce((sum, i) => sum + i.quiz.questions.length, 0);
+      const pts = items.reduce(
+        (sum, i) => sum + i.quiz.questions.reduce((qs, q) => qs + q.points, 0),
+        0,
+      );
+      summaryEl.setText(
+        state === "some"
+          ? `${items.length}/${group.items.length} quizzes · ${formatNumber(pts)} pts`
+          : `${qCount} q · ${formatNumber(pts)} pts`,
+      );
     }
   }
 
@@ -417,7 +434,7 @@ export class CustomExamModal extends Modal {
     if (availableTags.length === 0) {
       this.tagsWrapEl.createSpan({
         cls: "mse-muted",
-        text: "No tags in selected quizzes.",
+        text: this.selection.isEmpty ? "Select a subject first." : "No tags in selected quizzes.",
       });
       return;
     }
@@ -452,8 +469,8 @@ export class CustomExamModal extends Modal {
           });
 
     const stats = summarizeQuestionPool(matching);
-    const selectedFolders = new Set(selectedEntries.map((e) => e.folder));
-    const folderCount = selectedFolders.size;
+    const selectedSubjects = new Set(selectedEntries.map((e) => e.subjectKey));
+    const folderCount = selectedSubjects.size;
 
     if (this.balanceWrapEl) {
       this.balanceWrapEl.toggleClass("mse-hidden", folderCount < 2);
@@ -503,7 +520,7 @@ export class CustomExamModal extends Modal {
 
     const folderByQuizId = new Map<string, string>();
     for (const item of selectedEntries) {
-      folderByQuizId.set(item.quiz.quizId, item.folder);
+      folderByQuizId.set(item.quiz.quizId, item.subjectKey);
     }
 
     const customQuiz = buildCustomExamQuiz(

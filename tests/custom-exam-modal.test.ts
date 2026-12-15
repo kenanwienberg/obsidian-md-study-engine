@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Question, Quiz } from "../src/formats";
+// `obsidian` resolves to tests/mocks/obsidian.ts (see vitest.config.ts).
+import { CustomExamModal } from "../src/views/CustomExamModal";
+
+function makeQuiz(quizId: string, path: string, title: string, points: number[]): Quiz {
+  const questions: Question[] = points.map((p, i) => ({
+    questionId: `${quizId}-${i + 1}`,
+    quizId,
+    type: "free",
+    questionMd: "Q?",
+    title: null,
+    tags: [`${quizId}-tag`],
+    points: p,
+    reference: null,
+    options: [],
+    solutionMd: "A",
+    rubricMd: null,
+    explanationMd: null,
+    shuffle: false,
+    line: null,
+  }));
+  return {
+    quizId,
+    title,
+    questions,
+    tags: [],
+    timeMin: null,
+    source: null,
+    formatVersion: 1,
+    path,
+  };
+}
+
+function entry(quiz: Quiz) {
+  const path = quiz.path ?? "";
+  return {
+    file: { path } as never,
+    folder: path.slice(0, path.lastIndexOf("/")),
+    quiz,
+    errors: [],
+  };
+}
+
+const WR = "01 - Studium (DHBW)/4. Semester/Wirtschaftsrecht";
+const BWL = "01 - Studium (DHBW)/4. Semester/BWL";
+
+function openModal() {
+  const plugin = {
+    vaultService: { getCustomExamSessionsDir: () => "sessions" },
+  };
+  const entries = [
+    entry(makeQuiz("wr-1", `${WR}/quizzes/wr-1.md`, "WR 1. Vorlesung", [2, 3])),
+    entry(makeQuiz("wr-2", `${WR}/quizzes/wr-2.md`, "WR 2. Vorlesung", [5])),
+    entry(makeQuiz("bwl-1", `${BWL}/quizzes/bwl-1.md`, "BWL 1", [4])),
+  ];
+  const modal = new CustomExamModal({} as never, plugin as never, entries);
+  modal.open();
+  const root = modal.contentEl;
+  const subjectBoxes = () =>
+    Array.from(
+      root.querySelectorAll<HTMLInputElement>(".mse-mixer-folder-row input[type=checkbox]"),
+    );
+  const quizBoxes = () =>
+    Array.from(root.querySelectorAll<HTMLInputElement>(".mse-mixer-quiz-row input[type=checkbox]"));
+  const startBtn = () =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent === "Start custom exam",
+    );
+  const badge = () => root.querySelector(".mse-mixer-status .mse-badge")?.textContent ?? "";
+  return { root, subjectBoxes, quizBoxes, startBtn, badge };
+}
+
+function click(input: HTMLInputElement) {
+  input.checked = !input.checked;
+  input.dispatchEvent(new Event("change"));
+}
+
+describe("CustomExamModal subject picker", () => {
+  beforeEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("opens with nothing selected", () => {
+    const { subjectBoxes, quizBoxes, startBtn, badge } = openModal();
+    expect(subjectBoxes()).toHaveLength(2);
+    expect(quizBoxes()).toHaveLength(3);
+    for (const box of [...subjectBoxes(), ...quizBoxes()]) {
+      expect(box.checked).toBe(false);
+      expect(box.indeterminate).toBe(false);
+    }
+    expect(badge()).toMatch(/^0 matching questions/);
+    expect(startBtn()?.disabled).toBe(true);
+  });
+
+  it("shows the subject folder name instead of the full path", () => {
+    const { root } = openModal();
+    const names = Array.from(root.querySelectorAll(".mse-mixer-folder-name")).map(
+      (e) => e.textContent,
+    );
+    expect(names).toEqual(["BWL", "Wirtschaftsrecht"]);
+    const paths = Array.from(root.querySelectorAll(".mse-mixer-subject-path")).map(
+      (e) => e.textContent,
+    );
+    expect(paths).toContain(WR);
+  });
+
+  it("has no 'Select all' button", () => {
+    const { root } = openModal();
+    const labels = Array.from(root.querySelectorAll("button")).map((b) => b.textContent);
+    expect(labels).not.toContain("Select all");
+    expect(labels).toContain("Clear");
+  });
+
+  it("ticking a subject selects its quizzes; unticking one shows a partial state", () => {
+    const { root, subjectBoxes, quizBoxes, startBtn, badge } = openModal();
+    const wrBox = subjectBoxes()[1]!; // sorted: BWL, Wirtschaftsrecht
+    click(wrBox);
+    expect(quizBoxes().map((b) => b.checked)).toEqual([false, true, true]);
+    expect(badge()).toMatch(/^3 matching questions · 10 pts/);
+    expect(startBtn()?.disabled).toBe(false);
+
+    click(quizBoxes()[2]!); // exclude "WR 2. Vorlesung"
+    expect(wrBox.checked).toBe(false);
+    expect(wrBox.indeterminate).toBe(true);
+    const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
+      (e) => e.textContent,
+    );
+    expect(summaries[1]).toBe("1/2 quizzes · 5 pts");
+
+    const clearBtn = Array.from(root.querySelectorAll("button")).find(
+      (b) => b.textContent === "Clear",
+    )!;
+    clearBtn.click();
+    expect([...subjectBoxes(), ...quizBoxes()].some((b) => b.checked || b.indeterminate)).toBe(
+      false,
+    );
+  });
+});
