@@ -3,7 +3,10 @@ name: Release Obsidian plugin
 on:
   push:
     tags:
+      # Stable release, e.g. 0.2.6 (must equal manifest.json version)
       - "[0-9]+.[0-9]+.[0-9]+"
+      # Pre-release for BRAT testing, e.g. 0.2.6-beta.1 (never marked as latest)
+      - "[0-9]+.[0-9]+.[0-9]+-*"
 
 permissions:
   contents: write
@@ -25,13 +28,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Determine release type
+        id: release_type
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Verify tag matches manifest.json version
+        if: steps.release_type.outputs.prerelease == 'false'
         run: |
           MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
           if [ "${GITHUB_REF_NAME}" != "${MANIFEST_VERSION}" ]; then
             echo "Error: Git tag '${GITHUB_REF_NAME}' does not match manifest.json version '${MANIFEST_VERSION}'."
             exit 1
           fi
+
+      - name: Verify pre-release tag is newer than manifest.json version
+        if: steps.release_type.outputs.prerelease == 'true'
+        run: |
+          node -e '
+            const tag = process.env.GITHUB_REF_NAME;
+            const base = tag.split("-")[0].split(".").map(Number);
+            const current = require("./manifest.json").version.split("-")[0].split(".").map(Number);
+            for (let i = 0; i < 3; i++) {
+              if (base[i] > current[i]) process.exit(0);
+              if (base[i] < current[i]) break;
+            }
+            console.error(`Error: pre-release tag ${tag} must be newer than manifest.json version ${current.join(".")}.`);
+            process.exit(1);
+          '
 
       - name: Check manifest and versions.json
         run: npm run check:versions
@@ -45,6 +73,19 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      # BRAT and Obsidian read the version from the released manifest.json asset.
+      # The manifest.json on the default branch keeps the last stable version.
+      - name: Stamp pre-release version into released manifest.json
+        if: steps.release_type.outputs.prerelease == 'true'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            manifest.version = process.env.GITHUB_REF_NAME;
+            fs.writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+          cat manifest.json
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -52,6 +93,8 @@ jobs:
           name: ${{ github.ref_name }}
           generate_release_notes: true
           draft: false
+          prerelease: ${{ steps.release_type.outputs.prerelease }}
+          make_latest: ${{ steps.release_type.outputs.prerelease == 'true' && 'false' || 'true' }}
           files: |
             main.js
             manifest.json
