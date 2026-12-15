@@ -7,6 +7,7 @@ import {
   type Review,
   type Session,
   type SessionScoreSummary,
+  allocateSessionId,
   checkQuizzesUniqueness,
   computeSessionScore,
   createSessionFromQuiz,
@@ -16,6 +17,7 @@ import {
   parseQuiz,
   parseReview,
   parseSession,
+  pickClosestPath,
   writeSession,
 } from "./formats";
 import {
@@ -396,40 +398,74 @@ export class VaultService {
       }
     }
 
-    // Fallback: scan cached review notes matching session_id / sitzung_id anywhere in vault
+    // Fallback: a review anywhere in the vault whose frontmatter session_id matches, closest to the session first.
+    const fallback = this.findDocumentsForSessionId("review", session.sessionId);
+    const pickedPath = pickClosestPath(
+      fallback.map((file) => file.path),
+      sessionFilePath,
+    );
+    const picked = fallback.find((file) => file.path === pickedPath);
+    return picked ? this.loadReviewFile(picked, session) : null;
+  }
+
+  /**
+   * Find a session file matching `session_id`. When several match (e.g. sessions from older
+   * plugin versions that were only unique per folder), prefer the one closest to `nearPath`.
+   */
+  async findSessionById(sessionId: string, nearPath: string | null = null): Promise<TFile | null> {
+    const matches = this.findDocumentsForSessionId("session", sessionId);
+    const pickedPath = pickClosestPath(
+      matches.map((file) => file.path),
+      nearPath,
+    );
+    return matches.find((file) => file.path === pickedPath) ?? null;
+  }
+
+  /**
+   * Cached session or review notes for a session ID. Frontmatter `session_id` matches win;
+   * a bare filename match is only used when no note declares that ID in its frontmatter.
+   */
+  private findDocumentsForSessionId(docType: "session" | "review", sessionId: string): TFile[] {
+    const byFrontmatter: TFile[] = [];
+    const byBasename: TFile[] = [];
     for (const file of this.app.vault.getMarkdownFiles()) {
-      if (this.getCachedDocumentType(file) !== "review") {
+      if (this.getCachedDocumentType(file) !== docType) {
         continue;
       }
-      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-      const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
-      if (typeof sid === "string" && sid.trim() === session.sessionId) {
-        return this.loadReviewFile(file, session);
-      }
-      if (file.basename === session.sessionId) {
-        return this.loadReviewFile(file, session);
+      const sid = this.getCachedSessionId(file);
+      if (sid === sessionId) {
+        byFrontmatter.push(file);
+      } else if (sid === null && file.basename === sessionId) {
+        byBasename.push(file);
       }
     }
+    return byFrontmatter.length > 0 ? byFrontmatter : byBasename;
+  }
 
+  private getCachedSessionId(file: TFile): string | null {
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
+    if (typeof sid === "string" && sid.trim().length > 0) {
+      return sid.trim();
+    }
     return null;
   }
 
-  /** Find a session file anywhere in the vault matching the given `session_id`. */
-  async findSessionById(sessionId: string): Promise<TFile | null> {
+  /** Every session ID already used by a session or review note anywhere in the vault. */
+  private collectTakenSessionIds(): Set<string> {
+    const taken = new Set<string>();
     for (const file of this.app.vault.getMarkdownFiles()) {
-      if (this.getCachedDocumentType(file) !== "session") {
+      const docType = this.getCachedDocumentType(file);
+      if (docType !== "session" && docType !== "review") {
         continue;
       }
-      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-      const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
-      if (typeof sid === "string" && sid.trim() === sessionId) {
-        return file;
-      }
-      if (file.basename === sessionId) {
-        return file;
+      taken.add(file.basename);
+      const sid = this.getCachedSessionId(file);
+      if (sid !== null) {
+        taken.add(sid);
       }
     }
-    return null;
+    return taken;
   }
 
   /** Discover recent submitted sessions (with matching review status & score) for Study Hub. */
@@ -510,16 +546,16 @@ export class VaultService {
     const baseId = generateSessionIdBase(quiz.quizId, now);
     const startedAt = formatLocalIsoTimestamp(now);
 
-    let sessionId = baseId;
-    let counter = 2;
-    while (
-      this.app.vault.getAbstractFileByPath(
-        normalizePath(joinVaultPath(sessionsDir, `${sessionId}.md`)),
-      ) !== null
-    ) {
-      sessionId = `${baseId}-${counter}`;
-      counter++;
-    }
+    // IDs must be unique across the whole vault, not only in this sessions/ folder:
+    // reviews are matched by session ID, so a duplicate could show another session's review.
+    const takenIds = this.collectTakenSessionIds();
+    const sessionId = allocateSessionId(
+      baseId,
+      (id) =>
+        takenIds.has(id) ||
+        this.app.vault.getAbstractFileByPath(normalizePath(joinVaultPath(sessionsDir, `${id}.md`))) !==
+          null,
+    );
 
     const session = createSessionFromQuiz(quiz, sessionId, startedAt, "exam", this.pluginVersion);
     const targetPath = normalizePath(joinVaultPath(sessionsDir, `${sessionId}.md`));

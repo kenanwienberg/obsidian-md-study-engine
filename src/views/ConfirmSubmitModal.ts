@@ -23,7 +23,7 @@ export class ConfirmSubmitModal extends Modal {
     contentEl.empty();
     contentEl.addClass("mse-modal");
 
-    this.setTitle("Submit mock exam?");
+    this.titleEl.setText("Submit mock exam?");
 
     const summary = contentEl.createDiv({ cls: "mse-confirm-summary" });
     summary.createEl("p", {

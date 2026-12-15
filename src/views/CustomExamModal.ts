@@ -65,7 +65,7 @@ export class CustomExamModal extends Modal {
     contentEl.empty();
     contentEl.addClass("mse-modal", "mse-mixer-modal");
 
-    this.setTitle("Build custom mixed exam");
+    this.titleEl.setText("Build custom mixed exam");
 
     if (this.validEntries.length === 0) {
       contentEl.createEl("p", {

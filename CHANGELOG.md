@@ -2,6 +2,17 @@
 
 All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Vault-unique session IDs:** New sessions now get an ID that no other session or review in the vault uses (previously only the target `sessions/` folder was checked), so same-minute mixed exams in different modules can no longer share an ID and pick up each other's review.
+- **Stricter review/session lookup:** The vault-wide fallback now prefers notes whose frontmatter `session_id` matches, uses a bare filename match only when no note declares that ID, and picks the match closest to the session (or review) folder.
+- **`versions.json` matches the released manifests:** 0.2.2 to 0.2.5 now map to Obsidian 1.5.1, as their `manifest.json` declared.
+
+### Changed
+- Modal titles use `titleEl.setText()` instead of `Modal.setTitle()`, which is missing from the Obsidian 1.4.11 API typings and may not exist in Obsidian 1.5.1.
+- CI checks that `manifest.json`, `package.json` and `versions.json` agree (`npm run check:versions`, also in the release workflow) and type-checks `src/` against the Obsidian 1.4.11 API typings (`npm run typecheck:minapp`).
+
 ## [0.2.5] - 2026-12-15
 
 ### Added

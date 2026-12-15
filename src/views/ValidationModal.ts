@@ -33,7 +33,7 @@ export class ValidationModal extends Modal {
     contentEl.empty();
     contentEl.addClass("mse-modal");
 
-    this.setTitle(this.titleText);
+    this.titleEl.setText(this.titleText);
 
     const totalErrors = this.groups.reduce((sum, g) => sum + g.errors.length, 0);
     contentEl.createEl("p", {
