@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 // `obsidian` resolves to tests/mocks/obsidian.ts (see vitest.config.ts).
 import { HubView } from "../src/views/HubView";
 
-function makePlugin(opts: { hasFormatMd: boolean; hasAgentsMd: boolean; quizCount: number }) {
+type HubOpts = {
+  hasFormatMd: boolean;
+  hasAgentsMd: boolean;
+  quizCount: number;
+  entries?: unknown[];
+  practiced?: string[];
+};
+
+function makePlugin(opts: HubOpts) {
   const paths = {
     studyFolder: "study",
     formatFile: "study/FORMAT.md",
@@ -19,10 +27,10 @@ function makePlugin(opts: { hasFormatMd: boolean; hasAgentsMd: boolean; quizCoun
   return {
     settings: { studyFolder: "study", sessionStorageMode: "central" },
     vaultService: {
-      discoverAllQuizzes: async () => quizzes,
+      discoverAllQuizzes: async () => opts.entries ?? quizzes,
       discoverInProgressSessions: async () => [],
       discoverRecentSubmittedSessions: async () => [],
-      collectPracticedQuestionIds: async () => new Set<string>(),
+      collectPracticedQuestionIds: async () => new Set<string>(opts.practiced ?? []),
       detectSuggestedStudyFolder: () => null,
       getStudyPaths: () => paths,
       getAgentFilesStatus: () => ({
@@ -35,7 +43,7 @@ function makePlugin(opts: { hasFormatMd: boolean; hasAgentsMd: boolean; quizCoun
   };
 }
 
-async function renderHub(opts: Parameters<typeof makePlugin>[0]) {
+async function renderHub(opts: HubOpts) {
   const view = new HubView({ app: {} } as never, makePlugin(opts) as never);
   await view.render();
   const root = view.contentEl;
@@ -104,5 +112,90 @@ describe("HubView header", () => {
     expect(helpBtn).toBeNull();
     expect(guide.classList.contains("mse-hidden")).toBe(false);
     expect(guide.querySelector("summary .mse-badge")).toBeNull();
+  });
+});
+
+function setEntry(path: string, title: string, questionIds: string[], tags: string[] = []) {
+  return {
+    file: { path, basename: path.split("/").pop()!.replace(/\.md$/, "") },
+    folder: path.slice(0, path.lastIndexOf("/")),
+    errors: [],
+    quiz: {
+      quizId: path,
+      title,
+      path,
+      tags,
+      timeMin: null,
+      source: null,
+      formatVersion: 1,
+      questions: questionIds.map((questionId) => ({ questionId, points: 1 })),
+    },
+  };
+}
+
+const SUBJECT_ENTRIES = [
+  setEntry("Uni/3. Semester/IT-Recht/quizzes/a.md", "IT-Recht – Pool 1", ["r1", "r2"], ["dsgvo"]),
+  setEntry("Uni/3. Semester/IT-Recht/quizzes/b.md", "IT-Recht – Pool 2", ["r3"]),
+  setEntry("Uni/4. Semester/Wirtschaftsrecht/quizzes/c.md", "Wirtschaftsrecht – 1. Vorlesung", [
+    "w1",
+    "w2",
+    "w3",
+  ]),
+];
+
+function groups(root: HTMLElement) {
+  return Array.from(root.querySelectorAll<HTMLDetailsElement>("details.mse-hub-folder-group"));
+}
+
+describe("HubView sets list", () => {
+  const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 0, entries: SUBJECT_ENTRIES };
+
+  it("groups sets by subject name, collapsed by default, with a summary", async () => {
+    const { root } = await renderHub({ ...base, practiced: ["r1"] });
+    const list = groups(root);
+    expect(list.map((g) => g.querySelector(".mse-hub-folder-name")?.textContent)).toEqual([
+      "IT-Recht",
+      "Wirtschaftsrecht",
+    ]);
+    expect(list.every((g) => !g.open)).toBe(true);
+    expect(list[0]!.querySelector(".mse-hub-folder-path")?.textContent).toBe(
+      "Uni/3. Semester/IT-Recht",
+    );
+    expect(list[0]!.querySelector(".mse-hub-folder-stats")?.textContent).toBe(
+      "2 sets · 3 q · 1/3 practiced",
+    );
+    expect(list[1]!.querySelector(".mse-hub-folder-stats")?.textContent).toBe(
+      "1 set · 3 q · 0/3 practiced",
+    );
+  });
+
+  it("remembers expanded groups across refreshes", async () => {
+    const { view, root } = await renderHub(base);
+    const first = groups(root)[0]!;
+    first.open = true;
+    first.dispatchEvent(new Event("toggle"));
+    await view.render();
+    const after = groups(view.contentEl);
+    expect(after[0]!.open).toBe(true);
+    expect(after[1]!.open).toBe(false);
+  });
+
+  it("expands groups with matches while filtering, then restores the saved state", async () => {
+    const { view, root } = await renderHub(base);
+    const input = root.querySelector<HTMLInputElement>(".mse-hub-search")!;
+    input.value = "dsgvo";
+    input.dispatchEvent(new Event("input"));
+    let list = groups(view.contentEl);
+    expect(list).toHaveLength(1);
+    expect(list[0]!.open).toBe(true);
+    // Collapsing while filtering is not remembered.
+    list[0]!.open = false;
+    list[0]!.dispatchEvent(new Event("toggle"));
+
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    list = groups(view.contentEl);
+    expect(list).toHaveLength(2);
+    expect(list.every((g) => !g.open)).toBe(true);
   });
 });

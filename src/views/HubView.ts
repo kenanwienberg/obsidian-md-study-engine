@@ -1,5 +1,5 @@
 import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
-import { computeCoverage, formatCoverage, formatNumber } from "../formats";
+import { computeCoverage, formatCoverage, formatNumber, groupBySubject } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
 import type {
@@ -23,6 +23,8 @@ export class HubView extends ItemView {
   private feedbackTimers: number[] = [];
   /** Whether the user opened the "How it works" guide via the "?" button (kept across re-renders). */
   private guideRequested = false;
+  /** Subject groups the user expanded in the Sets list (collapsed by default; kept while Obsidian runs). */
+  private expandedSubjects = new Set<string>();
 
   constructor(leaf: WorkspaceLeaf, plugin: MdStudyEnginePlugin) {
     super(leaf);
@@ -664,21 +666,52 @@ export class HubView extends ItemView {
       return;
     }
 
-    // Group quizzes cleanly by parent folder
-    const groups = new Map<string, QuizFileEntry[]>();
-    for (const entry of filtered) {
-      const key = entry.folder || "/";
-      const arr = groups.get(key);
-      if (arr) {
-        arr.push(entry);
-      } else {
-        groups.set(key, [entry]);
-      }
-    }
+    // Group by subject (module folder, same rules as the exam mixer). Collapsed by default;
+    // while a filter is active every group with matches is shown expanded.
+    const filtering = q.length > 0;
+    const groups = groupBySubject(filtered, (entry) => ({
+      title: entry.quiz?.title ?? entry.file.basename,
+      path: entry.file.path,
+    }));
 
-    for (const [folder, items] of groups.entries()) {
-      const groupWrap = this.quizListEl.createDiv({ cls: "mse-hub-folder-group" });
-      groupWrap.createDiv({ cls: "mse-hub-folder-label", text: folder });
+    for (const group of groups) {
+      const items = group.items;
+      const groupWrap = this.quizListEl.createEl("details", { cls: "mse-hub-folder-group" });
+      groupWrap.open = filtering || this.expandedSubjects.has(group.key);
+      groupWrap.addEventListener("toggle", () => {
+        // Only remember choices made on the unfiltered list.
+        if (this.filterQuery.trim()) return;
+        if (groupWrap.open) {
+          this.expandedSubjects.add(group.key);
+        } else {
+          this.expandedSubjects.delete(group.key);
+        }
+      });
+
+      const summary = groupWrap.createEl("summary", { cls: "mse-hub-folder-summary" });
+      const chevron = summary.createSpan({ cls: "mse-hub-folder-chevron" });
+      setIcon(chevron, "chevron-right");
+      const nameWrap = summary.createDiv({ cls: "mse-hub-folder-text" });
+      const folderHint = group.folder || "Vault root";
+      nameWrap.createSpan({
+        cls: "mse-hub-folder-name",
+        text: group.name,
+        attr: { title: folderHint },
+      });
+      nameWrap.createSpan({ cls: "mse-hub-folder-path", text: folderHint });
+
+      const validQuizzes = items.flatMap((entry) => (entry.quiz ? [entry.quiz] : []));
+      const questionIds = validQuizzes.flatMap((quiz) => quiz.questions.map((x) => x.questionId));
+      const summaryParts = [
+        `${items.length} set${items.length === 1 ? "" : "s"}`,
+        `${questionIds.length} q`,
+        formatCoverage(computeCoverage(questionIds, this.practicedQuestionIds)),
+      ];
+      const brokenCount = items.length - validQuizzes.length;
+      if (brokenCount > 0) {
+        summaryParts.push(`${brokenCount} with errors`);
+      }
+      summary.createSpan({ cls: "mse-muted mse-hub-folder-stats", text: summaryParts.join(" · ") });
 
       const cardsWrap = groupWrap.createDiv({ cls: "mse-hub-cards" });
       for (const entry of items) {
