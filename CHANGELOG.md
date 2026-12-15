@@ -5,13 +5,14 @@ All notable changes to **MD Study Engine** (Obsidian Plugin) are documented in t
 ## [Unreleased]
 
 ### Fixed
+- **Custom mixed exam dialog stayed half-rendered in 0.2.6-beta.2:** the match count, tag list and pool summary stayed empty because a field named `selection` clashed with a property Obsidian's `Modal` sets when it opens. Renamed; the test stand-in now mimics that behavior.
 - **Custom mixed exam starts with nothing selected:** Previously every quiz in the vault was pre-selected when the dialog opened.
 - **Vault-unique session IDs:** New sessions now get an ID that no other session or review in the vault uses (previously only the target `sessions/` folder was checked), so same-minute mixed exams in different modules can no longer share an ID and pick up each other's review.
 - **Stricter review/session lookup:** The vault-wide fallback now prefers notes whose frontmatter `session_id` matches, uses a bare filename match only when no note declares that ID, and picks the match closest to the session (or review) folder.
 - **`versions.json` matches the released manifests:** 0.2.2 to 0.2.5 now map to Obsidian 1.5.1, as their `manifest.json` declared.
 
 ### Changed
-- **Subject picker in the custom mixed exam:** Each subject row shows the folder name (the folder above `quizzes/`, e.g. `Wirtschaftsrecht`) with the full path in small grey text, instead of the whole path. A partly selected subject shows a dash and e.g. `3/4 quizzes · 128 pts`. The `Select all` button is gone (`Clear` stays). Balancing for combined exams now works per subject folder, so quizzes saved directly in a subject folder and in its `quizzes/` subfolder count as one subject.
+- **Subject picker in the custom mixed exam:** Each subject row shows the folder name (the folder above `quizzes/`, e.g. `Wirtschaftsrecht`) with the full path in small grey text, instead of the whole path. Rows show only question counts (`79 q`); a partly selected subject shows a dash and e.g. `62 of 79 q`. The `Select all` button is gone (`Clear` stays). Point presets are now `20 pts` and `40 pts` (default 40); larger exams can still be typed in. Balancing for combined exams now works per subject folder, so quizzes saved directly in a subject folder and in its `quizzes/` subfolder count as one subject.
 - Modal titles use `titleEl.setText()` instead of `Modal.setTitle()`, which is missing from the Obsidian 1.4.11 API typings and may not exist in Obsidian 1.5.1.
 - Release workflow also accepts pre-release tags such as `0.2.6-beta.1`: they are published as GitHub pre-releases (never marked latest) with the tag stamped into the released `manifest.json`, so BRAT can install them while `main` keeps the last stable version.
 - Release workflow can be started by hand from the Actions tab (**Run workflow** on `main`, enter a version such as `0.2.6-beta.1`); it refuses versions whose tag already exists.

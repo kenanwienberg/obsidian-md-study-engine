@@ -33,14 +33,17 @@ export class CustomExamModal extends Modal {
   private readonly plugin: MdStudyEnginePlugin;
   private readonly validEntries: readonly ValidQuizEntry[];
   private readonly subjectGroups: readonly SubjectGroup<ValidQuizEntry>[];
-  /** Starts empty: the user picks subjects explicitly (see tests/custom-exam-modal.test.ts). */
-  private readonly selection: SubjectSelection;
+  /**
+   * Starts empty: the user picks subjects explicitly (see tests/custom-exam-modal.test.ts).
+   * Not named `selection`: Obsidian's Modal uses that property internally and overwrites it on open().
+   */
+  private readonly subjectSelection: SubjectSelection;
   private selectedTypes: Set<QuestionType> = new Set(["mc", "free", "card"]);
   private selectedTags: Set<string> = new Set();
 
   private targetMode: CustomExamTargetMode = "points";
   private desiredCount = 15;
-  private desiredPoints = 60;
+  private desiredPoints = 40;
   private balanceByFolder = true;
   private autoTimeFromPoints = true;
   private manualTimeMin: number | null = null;
@@ -85,7 +88,7 @@ export class CustomExamModal extends Modal {
       items: g.items.map((i) => byId.get(i.quiz.quizId) ?? { ...i, subjectKey: g.key }),
     }));
 
-    this.selection = new SubjectSelection(
+    this.subjectSelection = new SubjectSelection(
       new Map(this.subjectGroups.map((g) => [g.key, g.items.map((i) => i.quiz.quizId)])),
     );
   }
@@ -125,7 +128,7 @@ export class CustomExamModal extends Modal {
       attr: { type: "button" },
     });
     clearAllBtn.addEventListener("click", () => {
-      this.selection.clear();
+      this.subjectSelection.clear();
       this.selectedTags.clear();
       this.onSelectionChanged();
     });
@@ -180,9 +183,9 @@ export class CustomExamModal extends Modal {
     targetHead.createEl("strong", { text: "Exam size & timing (1 pt = 1 min)" });
 
     const presetsRow = targetHead.createDiv({ cls: "mse-btn-row" });
-    for (const presetPts of [30, 60, 120]) {
+    for (const presetPts of [20, 40]) {
       const presetBtn = presetsRow.createEl("button", {
-        text: `${presetPts} pts / ${presetPts} min`,
+        text: `${presetPts} pts`,
         cls: "mse-btn-sm",
         attr: { type: "button" },
       });
@@ -205,7 +208,7 @@ export class CustomExamModal extends Modal {
       cls: "dropdown",
       attr: { id: "mse-mixer-mode" },
     });
-    modeSelect.createEl("option", { value: "points", text: "Target points (e.g. 60 / 120 pts)" });
+    modeSelect.createEl("option", { value: "points", text: "Target points" });
     modeSelect.createEl("option", { value: "count", text: "Question count" });
     modeSelect.value = this.targetMode;
     modeSelect.addEventListener("change", () => {
@@ -340,7 +343,7 @@ export class CustomExamModal extends Modal {
   }
 
   private getSelectedQuizzes(): ValidQuizEntry[] {
-    return this.validEntries.filter((v) => this.selection.isQuizSelected(v.quiz.quizId));
+    return this.validEntries.filter((v) => this.subjectSelection.isQuizSelected(v.quiz.quizId));
   }
 
   private renderSubjectGroup(parent: HTMLElement, group: SubjectGroup<ValidQuizEntry>): void {
@@ -359,7 +362,7 @@ export class CustomExamModal extends Modal {
     const summaryEl = subjectLabel.createSpan({ cls: "mse-muted mse-mixer-subject-summary" });
 
     subjectInput.addEventListener("change", () => {
-      this.selection.setSubject(group.key, subjectInput.checked);
+      this.subjectSelection.setSubject(group.key, subjectInput.checked);
       this.onSelectionChanged();
     });
     this.subjectRows.set(group.key, { group, input: subjectInput, summaryEl });
@@ -371,15 +374,11 @@ export class CustomExamModal extends Modal {
       const qInput = qLabel.createEl("input", { attr: { type: "checkbox" } });
       qInput.checked = false;
       qLabel.createSpan({ text: item.quiz.title });
-      const quizPts = item.quiz.questions.reduce((sum, q) => sum + q.points, 0);
-      qLabel.createSpan({
-        cls: "mse-muted",
-        text: `${item.quiz.questions.length} q · ${formatNumber(quizPts)} pts`,
-      });
+      qLabel.createSpan({ cls: "mse-muted", text: `${item.quiz.questions.length} q` });
 
       this.quizCheckboxes.set(item.quiz.quizId, qInput);
       qInput.addEventListener("change", () => {
-        this.selection.setQuiz(item.quiz.quizId, qInput.checked);
+        this.subjectSelection.setQuiz(item.quiz.quizId, qInput.checked);
         this.onSelectionChanged();
       });
     }
@@ -393,27 +392,21 @@ export class CustomExamModal extends Modal {
 
   private syncSelectionElements(): void {
     for (const [quizId, input] of this.quizCheckboxes.entries()) {
-      input.checked = this.selection.isQuizSelected(quizId);
+      input.checked = this.subjectSelection.isQuizSelected(quizId);
     }
     for (const { group, input, summaryEl } of this.subjectRows.values()) {
-      const state = this.selection.subjectState(group.key);
+      const state = this.subjectSelection.subjectState(group.key);
       input.checked = state === "all";
       input.indeterminate = state === "some";
 
       const items =
         state === "some"
-          ? group.items.filter((i) => this.selection.isQuizSelected(i.quiz.quizId))
+          ? group.items.filter((i) => this.subjectSelection.isQuizSelected(i.quiz.quizId))
           : group.items;
-      const qCount = items.reduce((sum, i) => sum + i.quiz.questions.length, 0);
-      const pts = items.reduce(
-        (sum, i) => sum + i.quiz.questions.reduce((qs, q) => qs + q.points, 0),
-        0,
-      );
-      summaryEl.setText(
-        state === "some"
-          ? `${items.length}/${group.items.length} quizzes · ${formatNumber(pts)} pts`
-          : `${qCount} q · ${formatNumber(pts)} pts`,
-      );
+      const countQ = (list: readonly ValidQuizEntry[]) =>
+        list.reduce((sum, i) => sum + i.quiz.questions.length, 0);
+      const totalQ = countQ(group.items);
+      summaryEl.setText(state === "some" ? `${countQ(items)} of ${totalQ} q` : `${totalQ} q`);
     }
   }
 
@@ -434,7 +427,9 @@ export class CustomExamModal extends Modal {
     if (availableTags.length === 0) {
       this.tagsWrapEl.createSpan({
         cls: "mse-muted",
-        text: this.selection.isEmpty ? "Select a subject first." : "No tags in selected quizzes.",
+        text: this.subjectSelection.isEmpty
+          ? "Select a subject first."
+          : "No tags in selected quizzes.",
       });
       return;
     }
