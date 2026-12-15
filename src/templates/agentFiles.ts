@@ -484,7 +484,21 @@ Compromising the server's long-term private key does not allow an attacker to de
 
 ---
 
-## 3. Review Format (\`reviews/<session_id>.md\`)
+## 3. Session Format (\`<module-folder>/sessions/<session_id>.md\` — plugin-written, read-only)
+
+Sessions are generated and updated exclusively by the Obsidian plugin (**never edit** files in \`sessions/\`).
+
+- **Frontmatter:** \`exam: session\`, \`format: 1\`, \`session_id\`, \`quiz_id\`, \`quiz_title\`, \`mode: exam\`, \`status: in_progress | submitted\`, \`started_at\`, \`submitted_at\`, optional \`time_min\`, \`duration_s\`, \`overtime_s\`.
+- **Per-answer sections (\`## <answer_id>\`, e.g. \`2026-12-16_1803_web-sec-01#002\`):**
+  - Properties: \`question_id\`, \`type\` (\`mc\` | \`free\` | \`card\`), \`tags\`, \`max_points\`, optional \`reference\`, \`duration_s\`; for \`mc\`: \`selected\`, \`correct\`, \`result\` (\`correct\` | \`incorrect\`), optional \`guessed: yes\`.
+  - \`### Question\`: snapshot of the question prompt (for \`mc\`, options are listed in canonical \`A..I\` order).
+  - \`### Answer\` (for \`free\` and \`card\`): the student's response encoded losslessly as a Markdown blockquote (\`> ...\`), or \`> _(no answer)_\` if left blank.
+  - \`### Reference Solution\` & optional \`### Grading Rubric\`: copied from the source quiz so an AI agent can grade the session self-contained.
+- **Trailing sections:** optional \`## Reported Questions\` (learner flags for unclear/broken prompts) and \`## Summary\` (MC auto-grade tally and count of open answers awaiting review).
+
+---
+
+## 4. Review Format (\`<module-folder>/reviews/<session_id>.md\`)
 
 ### Rules
 - **Filename:** identical to the session file in \`sessions/\`.
@@ -493,16 +507,18 @@ Compromising the server's long-term private key does not allow an attacker to de
   - \`## Overall\` (optional): optional \`- points: x / y\` + brief overall assessment.
   - \`## <answer_id>\` (exact ID from the session file, e.g. \`2026-12-16_1803_web-sec-01#002\`):
     - \`- points: <number>\` (**required** for \`free\` and answered \`card\`, between \`0\` and \`max_points\`; optional and ignored for \`mc\`).
-    - \`- error_types: slug-a, slug-b\` (optional; concise recurring mistake tags chosen consistently for the subject).
+    - \`- error_types: slug-a, slug-b\` (optional; reuse slugs from \`error-types.md\` if present, or concise recurring mistake tags).
     - \`### Feedback\`: concise, actionable feedback in Markdown.
   - \`## Recommendations\` (recommended when errors occur): numbered list of concrete next study steps; optional trailing tags in backticks (\`\` \`csrf\` \`auth\` \`\`).
   - \`## Question Corrections\` (optional): \`- <question_id>: <note>\`.
+  - \`## Suggested Error Types\` (optional): \`- <slug>: <description>\` when using \`error-types.md\`.
 
 ---
 
-## 4. Backward Compatibility
+## 5. Optional Error-Types Catalog & Backward Compatibility
 
-For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`).
+- **Optional \`error-types.md\`:** Frontmatter \`exam: error_types\`, \`format: 1\`, organized into \`## <Category>\` headings with \`- <slug>: <description>\` entries.
+- **Backward compatibility:** For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung|fehlertypen\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`, \`fehlertypen.md\`).
 `;
 
 export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for MD Study Engine (Obsidian)
