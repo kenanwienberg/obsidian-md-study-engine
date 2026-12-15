@@ -21,6 +21,8 @@ export class HubView extends ItemView {
   private inProgressQuizIds = new Set<string>();
   private quizListEl: HTMLElement | null = null;
   private feedbackTimers: number[] = [];
+  /** Whether the user opened the "How it works" guide via the "?" button (kept across re-renders). */
+  private guideRequested = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: MdStudyEnginePlugin) {
     super(leaf);
@@ -234,6 +236,30 @@ export class HubView extends ItemView {
       this.plugin.openPluginSettings();
     });
 
+    // Guide visibility: always shown while setup is incomplete; otherwise only via the "?" button.
+    const needsOnboarding = !status.allReady || quizzes.length === 0;
+    let guideDetails: HTMLDetailsElement | null = null;
+    if (!needsOnboarding) {
+      const helpBtn = headerActions.createEl("button", {
+        text: "?",
+        cls: "mse-btn-sm mse-hub-help-btn",
+        attr: {
+          type: "button",
+          title: "How it works & AI agent setup",
+          "aria-label": "How it works & AI agent setup",
+          "aria-expanded": String(this.guideRequested),
+        },
+      });
+      helpBtn.addEventListener("click", () => {
+        this.guideRequested = !this.guideRequested;
+        helpBtn.setAttribute("aria-expanded", String(this.guideRequested));
+        if (guideDetails) {
+          guideDetails.toggleClass("mse-hidden", !this.guideRequested);
+          guideDetails.open = this.guideRequested;
+        }
+      });
+    }
+
     // Auto-detect banner if another folder in the vault already holds quizzes/quizze
     if (suggestedFolder !== null) {
       const detectBanner = container.createDiv({ cls: "mse-alert mse-alert-info mse-hub-detect" });
@@ -260,17 +286,23 @@ export class HubView extends ItemView {
     }
 
     // How It Works & Agent Setup (expanded automatically until setup + quizzes are in place)
-    const needsOnboarding = !status.allReady || quizzes.length === 0;
-    const guideDetails = container.createEl("details", { cls: "mse-hub-guide" });
-    guideDetails.open = needsOnboarding;
+    guideDetails = container.createEl("details", { cls: "mse-hub-guide" });
+    const guideVisible = needsOnboarding || this.guideRequested;
+    guideDetails.toggleClass("mse-hidden", !guideVisible);
+    guideDetails.open = guideVisible;
 
     const guideSummary = guideDetails.createEl("summary", { cls: "mse-hub-guide-summary" });
     const summaryLeft = guideSummary.createSpan({ cls: "mse-hub-guide-summary-left" });
     summaryLeft.createSpan({ text: "How it works & AI Agent Setup" });
-    if (status.allReady) {
-      summaryLeft.createSpan({ cls: "mse-badge mse-badge-ok", text: "Agent files ready" });
-    } else {
-      summaryLeft.createSpan({ cls: "mse-badge mse-badge-warn", text: "Setup recommended" });
+    if (!status.allReady) {
+      const missing = [
+        status.hasFormatMd ? null : "FORMAT.md",
+        status.hasAgentsMd ? null : "AGENTS.md",
+      ].filter((name): name is string => name !== null);
+      summaryLeft.createSpan({
+        cls: "mse-badge mse-badge-warn",
+        text: `${missing.join(" & ")} missing`,
+      });
     }
 
     const guideBody = guideDetails.createDiv({ cls: "mse-hub-guide-body" });
