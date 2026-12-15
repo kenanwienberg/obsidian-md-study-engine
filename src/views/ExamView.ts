@@ -1,0 +1,1182 @@
+import {
+  Component,
+  ItemView,
+  MarkdownRenderer,
+  Notice,
+  TFile,
+  type ViewStateResult,
+  type WorkspaceLeaf,
+} from "obsidian";
+import {
+  type Answer,
+  MC_LETTERS,
+  type Question,
+  type Quiz,
+  type ReportedQuestion,
+  type Session,
+  deterministicShuffleOrder,
+  extractMcPromptAndOptions,
+  formatLocalIsoTimestamp,
+  formatNumber,
+  gradeMcAnswers,
+} from "../formats";
+import type MdStudyEnginePlugin from "../main";
+import { ConfirmSubmitModal } from "./ConfirmSubmitModal";
+
+export const VIEW_TYPE_EXAM = "md-study-engine-exam-view";
+
+export interface ExamViewState extends Record<string, unknown> {
+  sessionPath?: string;
+  quizPath?: string | null;
+}
+
+interface ResolvedMcOption {
+  readonly letter: string;
+  readonly text: string;
+}
+
+interface QuestionDisplayContext {
+  readonly index: number;
+  readonly num: number;
+  readonly answer: Answer;
+  readonly sourceQuestion: Question | null;
+  readonly promptMd: string;
+  readonly canonicalOptions: readonly ResolvedMcOption[];
+  readonly displayedOptions: readonly ResolvedMcOption[];
+  readonly isMulti: boolean;
+}
+
+function formatClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  if (hours > 0) {
+    return `${hours}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
+function isAnswerFilled(answer: Answer): boolean {
+  if (answer.type === "mc") {
+    return answer.selected.length > 0;
+  }
+  return answer.answerText !== null && answer.answerText.trim() !== "";
+}
+
+export class ExamView extends ItemView {
+  private readonly plugin: MdStudyEnginePlugin;
+
+  private sessionPath: string | null = null;
+  private quizPath: string | null = null;
+  private sessionFile: TFile | null = null;
+  private quizFile: TFile | null = null;
+  private session: Session | null = null;
+  private quiz: Quiz | null = null;
+
+  private renderComponent: Component | null = null;
+  private renderToken = 0;
+
+  private activeQuestionIndex = 0;
+  private questionContexts: QuestionDisplayContext[] = [];
+  private navButtons: HTMLButtonElement[] = [];
+  private questionSections: HTMLElement[] = [];
+  private mcOptionInputs: Map<number, HTMLInputElement[]> = new Map();
+
+  // Live header elements
+  private timerEl: HTMLElement | null = null;
+  private overtimeBannerEl: HTMLElement | null = null;
+  private progressCounterEl: HTMLElement | null = null;
+  private progressFillEl: HTMLElement | null = null;
+  private saveStatusEl: HTMLElement | null = null;
+
+  // Timer & autosave state
+  private elapsedSeconds = 0;
+  private timerIntervalId: number | null = null;
+  private autosaveTimerId: number | null = null;
+  private dirty = false;
+  private writeChain: Promise<void> = Promise.resolve();
+
+  constructor(leaf: WorkspaceLeaf, plugin: MdStudyEnginePlugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+
+  getViewType(): string {
+    return VIEW_TYPE_EXAM;
+  }
+
+  getDisplayText(): string {
+    if (this.session) {
+      return this.session.status === "submitted"
+        ? `Results: ${this.session.quizTitle}`
+        : `Exam: ${this.session.quizTitle}`;
+    }
+    return "MD Study Engine";
+  }
+
+  getIcon(): string {
+    return "graduation-cap";
+  }
+
+  getState(): ExamViewState {
+    return {
+      sessionPath: this.sessionPath ?? undefined,
+      quizPath: this.quizPath,
+    };
+  }
+
+  async setState(state: ExamViewState, result: ViewStateResult): Promise<void> {
+    await super.setState(state, result);
+    if (state.sessionPath) {
+      await this.loadSessionByPath(state.sessionPath, state.quizPath ?? null);
+    } else {
+      this.renderEmptyState();
+    }
+  }
+
+  async onOpen(): Promise<void> {
+    this.registerDomEvent(document, "keydown", (evt: KeyboardEvent) => {
+      this.handleKeydown(evt);
+    });
+  }
+
+  async onClose(): Promise<void> {
+    this.stopTimer();
+    await this.flushSave(false);
+    this.resetRenderComponent();
+  }
+
+  /** Load a session file (and optional source quiz file) into this ExamView. */
+  async loadSessionByPath(sessionPath: string, quizPath: string | null = null): Promise<void> {
+    // Persist any previous dirty session before switching
+    if (this.session && this.sessionFile && this.dirty) {
+      await this.flushSave(false);
+    }
+    this.stopTimer();
+
+    this.sessionPath = sessionPath;
+    this.quizPath = quizPath;
+    this.sessionFile = null;
+    this.quizFile = null;
+    this.session = null;
+    this.quiz = null;
+    this.activeQuestionIndex = 0;
+
+    const abstractSession = this.app.vault.getAbstractFileByPath(sessionPath);
+    if (!(abstractSession instanceof TFile)) {
+      this.renderErrorState(`Session file not found: ${sessionPath}`);
+      return;
+    }
+
+    const { session, errors } = await this.plugin.vaultService.loadSessionFile(abstractSession);
+    if (!session) {
+      this.renderErrorState(
+        `Could not parse session file (${abstractSession.path}): ${errors[0]?.message ?? "Unknown error"}`,
+      );
+      return;
+    }
+
+    this.sessionFile = abstractSession;
+    this.session = session;
+    this.elapsedSeconds = session.durationS ?? 0;
+
+    // Resolve source quiz if available (gives explanationMd, shuffle flag, and sourcePath for links)
+    if (quizPath) {
+      const abstractQuiz = this.app.vault.getAbstractFileByPath(quizPath);
+      if (abstractQuiz instanceof TFile) {
+        const loaded = await this.plugin.vaultService.loadQuizFile(abstractQuiz);
+        if (loaded.quiz) {
+          this.quizFile = abstractQuiz;
+          this.quiz = loaded.quiz;
+        }
+      }
+    }
+
+    if (!this.quiz) {
+      const found = await this.plugin.vaultService.findQuizById(session.quizId);
+      if (found) {
+        this.quizFile = found.file;
+        this.quiz = found.quiz;
+        this.quizPath = found.file.path;
+      }
+    }
+
+    // Refresh tab title in Obsidian
+    this.refreshTabHeader();
+
+    await this.renderCurrentMode();
+  }
+
+  private refreshTabHeader(): void {
+    const leafWithHeader = this.leaf as WorkspaceLeaf & { updateHeader?: () => void };
+    if (typeof leafWithHeader.updateHeader === "function") {
+      leafWithHeader.updateHeader();
+    }
+    this.app.workspace.requestSaveLayout();
+  }
+
+  private resetRenderComponent(): Component {
+    if (this.renderComponent) {
+      this.removeChild(this.renderComponent);
+    }
+    this.renderComponent = new Component();
+    this.addChild(this.renderComponent);
+    return this.renderComponent;
+  }
+
+  private getSourcePath(): string {
+    return this.quizFile?.path ?? this.sessionFile?.path ?? "";
+  }
+
+  private buildQuestionContexts(session: Session): QuestionDisplayContext[] {
+    const byQuestionId = new Map<string, Question>();
+    if (this.quiz) {
+      for (const q of this.quiz.questions) {
+        byQuestionId.set(q.questionId, q);
+      }
+    }
+
+    return session.answers.map((answer, index) => {
+      const sourceQuestion = byQuestionId.get(answer.questionId) ?? null;
+
+      let promptMd = answer.questionCopyMd;
+      let canonicalOptions: ResolvedMcOption[] = [];
+
+      if (answer.type === "mc") {
+        if (sourceQuestion && sourceQuestion.options.length > 0) {
+          promptMd = sourceQuestion.questionMd;
+          canonicalOptions = sourceQuestion.options.map((opt, i) => ({
+            letter: MC_LETTERS[i]!,
+            text: opt.text,
+          }));
+        } else {
+          const extracted = extractMcPromptAndOptions(answer.questionCopyMd);
+          promptMd = extracted.promptMd;
+          canonicalOptions = extracted.options;
+        }
+      } else if (sourceQuestion) {
+        promptMd = sourceQuestion.questionMd;
+      }
+
+      const shouldShuffle =
+        answer.type === "mc" &&
+        session.status === "in_progress" &&
+        (sourceQuestion ? sourceQuestion.shuffle : true);
+
+      const displayedOptions = shouldShuffle
+        ? deterministicShuffleOrder(
+            canonicalOptions.length,
+            `${session.sessionId}:${answer.questionId}`,
+          ).map((idx) => canonicalOptions[idx]!)
+        : canonicalOptions;
+
+      return {
+        index,
+        num: index + 1,
+        answer,
+        sourceQuestion,
+        promptMd,
+        canonicalOptions,
+        displayedOptions,
+        isMulti: answer.correct.length > 1,
+      };
+    });
+  }
+
+  private renderEmptyState(): void {
+    this.contentEl.empty();
+    const wrap = this.contentEl.createDiv({ cls: "mse-exam-container mse-empty-state" });
+    wrap.createEl("h2", { text: "MD Study Engine" });
+    wrap.createEl("p", {
+      cls: "mse-muted",
+      text: "Open a quiz note or use the quiz picker to start a distraction-free mock exam.",
+    });
+    const btn = wrap.createEl("button", { text: "Choose a quiz", cls: "mod-cta" });
+    btn.addEventListener("click", () => {
+      void this.plugin.openQuizPicker();
+    });
+  }
+
+  private renderErrorState(message: string): void {
+    this.contentEl.empty();
+    const wrap = this.contentEl.createDiv({ cls: "mse-exam-container mse-empty-state" });
+    wrap.createEl("h2", { text: "Unable to open exam session" });
+    wrap.createDiv({ cls: "mse-alert mse-alert-err", text: message });
+  }
+
+  private async renderCurrentMode(): Promise<void> {
+    if (!this.session) {
+      this.renderEmptyState();
+      return;
+    }
+
+    const token = ++this.renderToken;
+    const renderComp = this.resetRenderComponent();
+    this.questionContexts = this.buildQuestionContexts(this.session);
+
+    if (this.session.status === "submitted") {
+      this.stopTimer();
+      await this.renderSummaryView(this.session, renderComp, token);
+    } else {
+      await this.renderActiveExamView(this.session, renderComp, token);
+      if (token === this.renderToken) {
+        this.startTimer();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Active Exam Mode (status === "in_progress") — Strict Spoiler Protection
+  // ---------------------------------------------------------------------------
+
+  private async renderActiveExamView(
+    session: Session,
+    renderComp: Component,
+    token: number,
+  ): Promise<void> {
+    this.contentEl.empty();
+    this.navButtons = [];
+    this.questionSections = [];
+    this.mcOptionInputs = new Map();
+
+    const root = this.contentEl.createDiv({ cls: "mse-exam-root" });
+
+    // Sticky responsive top header (no side-panel overlap on narrow panes or mobile)
+    const header = root.createDiv({ cls: "mse-exam-header" });
+    const headerTop = header.createDiv({ cls: "mse-exam-header-top" });
+
+    const titleWrap = headerTop.createDiv({ cls: "mse-exam-header-title-wrap" });
+    titleWrap.createDiv({ cls: "mse-exam-title", text: session.quizTitle });
+    this.progressCounterEl = titleWrap.createDiv({ cls: "mse-muted mse-exam-subtitle" });
+
+    const controls = headerTop.createDiv({ cls: "mse-exam-header-controls" });
+    this.timerEl = controls.createDiv({ cls: "mse-timer-pill" });
+    this.saveStatusEl = controls.createSpan({ cls: "mse-save-status", text: "Saved" });
+
+    const saveBtn = controls.createEl("button", {
+      text: "Save",
+      cls: "mse-btn-sm",
+      attr: { title: "Save now (Cmd/Ctrl+S)" },
+    });
+    saveBtn.addEventListener("click", () => {
+      void this.flushSave(true);
+    });
+
+    const submitBtn = controls.createEl("button", {
+      text: "Submit exam",
+      cls: "mod-cta mse-btn-sm",
+    });
+    submitBtn.addEventListener("click", () => {
+      this.openConfirmSubmit();
+    });
+
+    const progressTrack = header.createDiv({ cls: "mse-progress-track" });
+    this.progressFillEl = progressTrack.createDiv({ cls: "mse-progress-fill" });
+
+    // Compact question navigator pill bar
+    const navStrip = header.createDiv({
+      cls: "mse-question-nav",
+      attr: { role: "navigation", "aria-label": "Question navigator" },
+    });
+
+    for (const ctx of this.questionContexts) {
+      const pill = navStrip.createEl("button", {
+        cls: "mse-nav-pill",
+        text: String(ctx.num),
+        attr: {
+          type: "button",
+          title: `Jump to question ${ctx.num} (${ctx.answer.questionId})`,
+        },
+      });
+      pill.addEventListener("click", () => {
+        this.setActiveQuestion(ctx.index);
+        this.questionSections[ctx.index]?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      this.navButtons.push(pill);
+    }
+
+    // Main exam scroll body
+    const body = root.createDiv({ cls: "mse-exam-container" });
+
+    this.overtimeBannerEl = body.createDiv({
+      cls: "mse-alert mse-alert-warn mse-overtime-banner",
+    });
+    this.overtimeBannerEl.createEl("strong", { text: "Time limit exceeded. " });
+    this.overtimeBannerEl.createSpan({
+      text: "You can keep working and submit anytime — overtime is recorded in the session file.",
+    });
+    this.overtimeBannerEl.toggleClass("mse-hidden", !(session.overtimeS && session.overtimeS > 0));
+
+    const sourcePath = this.getSourcePath();
+
+    // Build each question card (NEVER renders solutionMd, rubricMd, explanationMd, reference, or answer.correct!)
+    for (const ctx of this.questionContexts) {
+      if (token !== this.renderToken) {
+        return;
+      }
+      const { answer } = ctx;
+      const card = body.createEl("section", {
+        cls: "mse-question-card",
+        attr: { "data-question-index": String(ctx.index) },
+      });
+      card.addEventListener("pointerdown", () => this.setActiveQuestion(ctx.index));
+      card.addEventListener("focusin", () => this.setActiveQuestion(ctx.index));
+      this.questionSections.push(card);
+
+      // Card header
+      const cardHeader = card.createDiv({ cls: "mse-question-header" });
+      const leftMeta = cardHeader.createDiv({ cls: "mse-question-meta-left" });
+      leftMeta.createSpan({ cls: "mse-question-num", text: `Question ${ctx.num}` });
+      leftMeta.createSpan({
+        cls: "mse-badge",
+        text:
+          answer.type === "mc"
+            ? "Multiple Choice"
+            : answer.type === "free"
+              ? "Free-text"
+              : "Flashcard",
+      });
+      if (answer.type === "mc" && ctx.isMulti) {
+        leftMeta.createSpan({
+          cls: "mse-badge mse-badge-accent",
+          text: "Multiple answers correct",
+        });
+      }
+
+      const rightMeta = cardHeader.createDiv({ cls: "mse-question-meta-right mse-muted" });
+      rightMeta.createSpan({ text: `${formatNumber(answer.maxPoints)} pts · ` });
+      rightMeta.createEl("code", { text: answer.questionId });
+
+      // Question Markdown body (rendered natively via Obsidian's MarkdownRenderer)
+      const promptEl = card.createDiv({ cls: "mse-md-body" });
+      await MarkdownRenderer.render(this.app, ctx.promptMd, promptEl, sourcePath, renderComp);
+
+      // Answer input controls
+      if (answer.type === "mc") {
+        const optionsGroup = card.createDiv({
+          cls: "mse-mc-options",
+          attr: { role: "group", "aria-label": `Options for question ${ctx.num}` },
+        });
+        const inputsForQuestion: HTMLInputElement[] = [];
+
+        for (let optPos = 0; optPos < ctx.displayedOptions.length; optPos++) {
+          const opt = ctx.displayedOptions[optPos]!;
+          const label = optionsGroup.createEl("label", { cls: "mse-mc-option" });
+          const input = label.createEl("input", {
+            attr: {
+              type: ctx.isMulti ? "checkbox" : "radio",
+              name: `mse-mc-${answer.answerId}`,
+              value: opt.letter,
+            },
+          });
+          input.checked = answer.selected.includes(opt.letter);
+          label.toggleClass("is-selected", input.checked);
+
+          input.addEventListener("change", () => {
+            this.handleMcSelectionChange(ctx, optionsGroup);
+          });
+          inputsForQuestion.push(input);
+
+          if (this.plugin.settings.enableMcNumberShortcuts && optPos < 9) {
+            label.createSpan({ cls: "mse-keycap", text: String(optPos + 1) });
+          }
+
+          const optTextEl = label.createDiv({ cls: "mse-mc-option-text" });
+          await MarkdownRenderer.render(this.app, opt.text, optTextEl, sourcePath, renderComp);
+        }
+
+        this.mcOptionInputs.set(ctx.index, inputsForQuestion);
+
+        // Optional "Guessed / unsure" toggle
+        const guessedWrap = card.createDiv({ cls: "mse-guessed-row" });
+        const guessedLabel = guessedWrap.createEl("label", { cls: "mse-chip-toggle" });
+        const guessedInput = guessedLabel.createEl("input", { attr: { type: "checkbox" } });
+        guessedInput.checked = answer.guessed;
+        guessedInput.addEventListener("change", () => {
+          answer.guessed = guessedInput.checked;
+          this.scheduleAutosave();
+        });
+        guessedLabel.createSpan({ text: "Guessed / unsure" });
+      } else {
+        if (answer.type === "card") {
+          card.createEl("p", {
+            cls: "mse-muted mse-card-hint",
+            text: "Answer this flashcard in your own words — the reference solution stays hidden until you submit.",
+          });
+        }
+
+        const textarea = card.createEl("textarea", {
+          cls: "mse-answer-textarea",
+          attr: {
+            rows: answer.type === "free" ? "7" : "4",
+            placeholder:
+              answer.type === "card"
+                ? "Explain in your own words…"
+                : "Write your structured answer…",
+            "aria-label": `Answer to question ${ctx.num}`,
+          },
+        });
+        textarea.value = answer.answerText ?? "";
+        textarea.addEventListener("input", () => {
+          const val = textarea.value;
+          answer.answerText = val.trim() === "" ? null : val;
+          this.updateProgressUI();
+          this.scheduleAutosave();
+        });
+      }
+
+      // Optional per-question "Report question" disclosure
+      const existingReport = this.findReport(session, answer.questionId);
+      const reportDetails = card.createEl("details", { cls: "mse-report-details" });
+      if (existingReport) {
+        reportDetails.open = true;
+      }
+      reportDetails.createEl("summary", { text: "Report question (unclear / wrong solution)" });
+
+      const reportGrid = reportDetails.createDiv({ cls: "mse-report-grid" });
+      const reasonSelect = reportGrid.createEl("select", {
+        cls: "dropdown",
+        attr: { "aria-label": "Report reason" },
+      });
+      const reasons: Array<[string, string]> = [
+        ["unclear", "Unclear wording"],
+        ["wrong-solution", "Wrong answer / solution"],
+        ["other", "Other issue"],
+      ];
+      for (const [val, labelText] of reasons) {
+        reasonSelect.createEl("option", { value: val, text: labelText });
+      }
+      reasonSelect.value = existingReport?.reason ?? "unclear";
+
+      const commentInput = reportGrid.createEl("input", {
+        attr: {
+          type: "text",
+          placeholder: "Short note for your AI agent (leave empty to clear)…",
+        },
+        cls: "mse-report-input",
+      });
+      commentInput.value = existingReport?.comment ?? "";
+
+      const syncReport = (): void => {
+        this.upsertReport(session, answer.questionId, reasonSelect.value, commentInput.value);
+        this.updateProgressUI();
+        this.scheduleAutosave();
+      };
+      reasonSelect.addEventListener("change", syncReport);
+      commentInput.addEventListener("input", syncReport);
+    }
+
+    // Bottom submission bar
+    const bottomBar = body.createDiv({ cls: "mse-bottom-bar" });
+    bottomBar.createSpan({
+      cls: "mse-muted",
+      text: `Autosaving directly to ${this.sessionFile?.path ?? "vault"}`,
+    });
+    const bottomActions = bottomBar.createDiv({ cls: "mse-btn-row" });
+
+    const bottomSaveBtn = bottomActions.createEl("button", { text: "Save now" });
+    bottomSaveBtn.addEventListener("click", () => {
+      void this.flushSave(true);
+    });
+
+    const bottomSubmitBtn = bottomActions.createEl("button", {
+      text: "Submit exam",
+      cls: "mod-cta",
+    });
+    bottomSubmitBtn.addEventListener("click", () => {
+      this.openConfirmSubmit();
+    });
+
+    this.setActiveQuestion(0);
+    this.updateProgressUI();
+    this.updateTimerUI();
+  }
+
+  private handleMcSelectionChange(ctx: QuestionDisplayContext, optionsGroup: HTMLElement): void {
+    const inputs = optionsGroup.querySelectorAll<HTMLInputElement>("input[value]");
+    const selected: string[] = [];
+
+    inputs.forEach((input) => {
+      const parentLabel = input.closest(".mse-mc-option");
+      if (parentLabel) {
+        parentLabel.toggleClass("is-selected", input.checked);
+      }
+      if (input.checked) {
+        selected.push(input.value);
+      }
+    });
+
+    // Store canonical original option letters in deterministic A..I order
+    ctx.answer.selected = selected.sort();
+    this.updateProgressUI();
+    this.scheduleAutosave();
+  }
+
+  private findReport(session: Session, questionId: string): ReportedQuestion | undefined {
+    return session.reported.find((r) => r.questionId === questionId);
+  }
+
+  private upsertReport(
+    session: Session,
+    questionId: string,
+    reason: string,
+    commentRaw: string,
+  ): void {
+    const comment = commentRaw.trim();
+    const remaining = session.reported.filter((r) => r.questionId !== questionId);
+    if (comment !== "") {
+      remaining.push({
+        questionId,
+        reason: reason.trim() || null,
+        comment,
+      });
+    }
+    session.reported = remaining;
+  }
+
+  private setActiveQuestion(index: number): void {
+    if (index < 0 || index >= this.questionContexts.length) {
+      return;
+    }
+    this.activeQuestionIndex = index;
+    this.navButtons.forEach((btn, i) => {
+      btn.toggleClass("is-active", i === index);
+    });
+    this.questionSections.forEach((section, i) => {
+      section.toggleClass("is-active", i === index);
+    });
+  }
+
+  private updateProgressUI(): void {
+    if (!this.session) {
+      return;
+    }
+    const total = this.session.answers.length;
+    let answered = 0;
+
+    const reportedIds = new Set(this.session.reported.map((r) => r.questionId));
+
+    this.session.answers.forEach((answer, idx) => {
+      const filled = isAnswerFilled(answer);
+      if (filled) {
+        answered++;
+      }
+      const pill = this.navButtons[idx];
+      if (pill) {
+        pill.toggleClass("is-answered", filled);
+        pill.toggleClass("is-reported", reportedIds.has(answer.questionId));
+      }
+    });
+
+    if (this.progressCounterEl) {
+      const timeMeta =
+        this.session.timeMin !== null
+          ? `Time limit: ${this.session.timeMin} min`
+          : "No time limit";
+      this.progressCounterEl.setText(`${answered} / ${total} answered · ${timeMeta}`);
+    }
+
+    if (this.progressFillEl) {
+      const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+      this.progressFillEl.style.width = `${pct}%`;
+    }
+  }
+
+  private startTimer(): void {
+    this.stopTimer();
+    this.updateTimerUI();
+    this.timerIntervalId = window.setInterval(() => {
+      if (!this.session || this.session.status !== "in_progress") {
+        this.stopTimer();
+        return;
+      }
+      this.elapsedSeconds += 1;
+      this.syncTimingOntoSession();
+      this.updateTimerUI();
+    }, 1000);
+  }
+
+  private stopTimer(): void {
+    if (this.timerIntervalId !== null) {
+      window.clearInterval(this.timerIntervalId);
+      this.timerIntervalId = null;
+    }
+  }
+
+  private syncTimingOntoSession(): void {
+    if (!this.session) {
+      return;
+    }
+    this.session.durationS = this.elapsedSeconds;
+    if (this.session.timeMin !== null) {
+      const limitS = this.session.timeMin * 60;
+      const overtime = Math.max(0, this.elapsedSeconds - limitS);
+      this.session.overtimeS = overtime > 0 ? overtime : null;
+    }
+  }
+
+  private updateTimerUI(): void {
+    if (!this.session || !this.timerEl) {
+      return;
+    }
+    if (this.session.timeMin !== null) {
+      const limitS = this.session.timeMin * 60;
+      const remaining = limitS - this.elapsedSeconds;
+      if (remaining >= 0) {
+        this.timerEl.setText(formatClock(remaining));
+        const warnThreshold = Math.min(300, Math.floor(limitS * 0.2));
+        this.timerEl.toggleClass("is-warning", remaining <= warnThreshold);
+        this.timerEl.removeClass("is-overtime");
+      } else {
+        const overtime = -remaining;
+        this.timerEl.setText(`+${formatClock(overtime)} overtime`);
+        this.timerEl.removeClass("is-warning");
+        this.timerEl.addClass("is-overtime");
+        this.overtimeBannerEl?.removeClass("mse-hidden");
+      }
+    } else {
+      this.timerEl.setText(formatClock(this.elapsedSeconds));
+      this.timerEl.removeClass("is-warning");
+      this.timerEl.removeClass("is-overtime");
+    }
+  }
+
+  private scheduleAutosave(): void {
+    this.dirty = true;
+    this.setSaveStatus("Unsaved…");
+
+    if (this.autosaveTimerId !== null) {
+      window.clearTimeout(this.autosaveTimerId);
+    }
+
+    const delay = Math.max(200, this.plugin.settings.autosaveDelayMs);
+    this.autosaveTimerId = window.setTimeout(() => {
+      this.autosaveTimerId = null;
+      void this.flushSave(false);
+    }, delay);
+  }
+
+  private flushSave(showNotice: boolean): Promise<void> {
+    if (this.autosaveTimerId !== null) {
+      window.clearTimeout(this.autosaveTimerId);
+      this.autosaveTimerId = null;
+    }
+
+    if (!this.session || !this.sessionFile) {
+      return this.writeChain;
+    }
+
+    this.syncTimingOntoSession();
+    const targetFile = this.sessionFile;
+    const sessionRef = this.session;
+    this.dirty = false;
+    this.setSaveStatus("Saving…");
+
+    this.writeChain = this.writeChain
+      .then(async () => {
+        await this.plugin.vaultService.saveSessionFile(targetFile, sessionRef);
+        if (!this.dirty) {
+          this.setSaveStatus("Saved");
+        }
+        if (showNotice) {
+          new Notice("Exam progress saved to vault.");
+        }
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.setSaveStatus("Save failed");
+        new Notice(`Failed to save exam session: ${msg}`);
+      });
+
+    return this.writeChain;
+  }
+
+  private setSaveStatus(text: string): void {
+    if (this.saveStatusEl) {
+      this.saveStatusEl.setText(text);
+    }
+  }
+
+  private openConfirmSubmit(): void {
+    if (!this.session) {
+      return;
+    }
+    this.syncTimingOntoSession();
+
+    const unansweredNumbers: number[] = [];
+    let answeredCount = 0;
+
+    this.session.answers.forEach((answer, idx) => {
+      if (isAnswerFilled(answer)) {
+        answeredCount++;
+      } else {
+        unansweredNumbers.push(idx + 1);
+      }
+    });
+
+    new ConfirmSubmitModal(
+      this.app,
+      {
+        totalCount: this.session.answers.length,
+        answeredCount,
+        unansweredNumbers,
+        elapsedSeconds: this.elapsedSeconds,
+        overtimeSeconds: this.session.overtimeS ?? 0,
+      },
+      () => {
+        void this.submitExam();
+      },
+    ).open();
+  }
+
+  private async submitExam(): Promise<void> {
+    if (!this.session || !this.sessionFile) {
+      return;
+    }
+
+    this.stopTimer();
+    this.syncTimingOntoSession();
+    gradeMcAnswers(this.session);
+    this.session.status = "submitted";
+    this.session.submittedAt = formatLocalIsoTimestamp(new Date());
+
+    await this.flushSave(false);
+    this.refreshTabHeader();
+    new Notice("Exam submitted! Multiple-choice questions have been auto-graded.");
+
+    await this.renderCurrentMode();
+    this.plugin.refreshActiveBanner();
+  }
+
+  private handleKeydown(evt: KeyboardEvent): void {
+    if (!this.session || this.session.status !== "in_progress") {
+      return;
+    }
+    // Only react when this ExamView leaf is the active workspace view
+    if (this.app.workspace.getActiveViewOfType(ExamView) !== this) {
+      return;
+    }
+
+    if ((evt.metaKey || evt.ctrlKey) && evt.key.toLowerCase() === "s") {
+      evt.preventDefault();
+      void this.flushSave(true);
+      return;
+    }
+
+    if (
+      !this.plugin.settings.enableMcNumberShortcuts ||
+      evt.metaKey ||
+      evt.ctrlKey ||
+      evt.altKey
+    ) {
+      return;
+    }
+
+    // Do not hijack number keys while typing in an input or textarea
+    const target = evt.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName;
+      if (
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable ||
+        (tag === "INPUT" && (target as HTMLInputElement).type === "text")
+      ) {
+        return;
+      }
+    }
+
+    if (/^[1-9]$/.test(evt.key)) {
+      const idx = Number(evt.key) - 1;
+      const inputs = this.mcOptionInputs.get(this.activeQuestionIndex);
+      if (inputs && idx < inputs.length) {
+        const optInput = inputs[idx]!;
+        evt.preventDefault();
+        optInput.click();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Read-Only Post-Exam Summary (status === "submitted")
+  // ---------------------------------------------------------------------------
+
+  private async renderSummaryView(
+    session: Session,
+    renderComp: Component,
+    token: number,
+  ): Promise<void> {
+    this.contentEl.empty();
+
+    const container = this.contentEl.createDiv({ cls: "mse-exam-container mse-summary-root" });
+
+    const mcAnswers = session.answers.filter((a) => a.type === "mc");
+    const mcCorrect = mcAnswers.filter((a) => a.result === "correct").length;
+    const mcPointsEarned = mcAnswers
+      .filter((a) => a.result === "correct")
+      .reduce((sum, a) => sum + a.maxPoints, 0);
+    const mcPointsMax = mcAnswers.reduce((sum, a) => sum + a.maxPoints, 0);
+
+    const freeAnswers = session.answers.filter((a) => a.type === "free");
+    const cardAnswers = session.answers.filter((a) => a.type === "card");
+    const needsAgentGrading = freeAnswers.length > 0 || cardAnswers.length > 0;
+
+    // Header & status badge
+    const header = container.createDiv({ cls: "mse-summary-header" });
+    header.createEl("h1", { cls: "mse-summary-title", text: session.quizTitle });
+
+    if (!needsAgentGrading && mcAnswers.length > 0) {
+      const pct = Math.round((mcCorrect / mcAnswers.length) * 100);
+      header.createSpan({
+        cls: "mse-badge mse-badge-ok mse-badge-lg",
+        text: `MC Score: ${mcCorrect} / ${mcAnswers.length} (${pct}%)`,
+      });
+    } else {
+      header.createSpan({
+        cls: "mse-badge mse-badge-warn mse-badge-lg",
+        text: "Submitted — ready for AI grading",
+      });
+    }
+
+    // Properties panel
+    const props = container.createDiv({ cls: "mse-props-panel" });
+
+    const addPropRow = (label: string, buildVal: (el: HTMLElement) => void): void => {
+      const row = props.createDiv({ cls: "mse-props-row" });
+      row.createSpan({ cls: "mse-props-key", text: label });
+      const val = row.createDiv({ cls: "mse-props-val" });
+      buildVal(val);
+    };
+
+    addPropRow("Session file", (el) => {
+      el.createEl("code", { text: this.sessionFile?.path ?? session.sessionId });
+    });
+
+    addPropRow("Submitted", (el) => {
+      const stamp = (session.submittedAt ?? session.startedAt).slice(0, 16).replace("T", " ");
+      el.createSpan({ text: stamp });
+      if (session.durationS !== null) {
+        const mins = Math.floor(session.durationS / 60);
+        const secs = session.durationS % 60;
+        el.createSpan({ cls: "mse-muted", text: ` · Duration: ${mins} min ${secs} s` });
+      }
+      if (session.overtimeS !== null && session.overtimeS > 0) {
+        el.createSpan({ cls: "mse-muted", text: " · " });
+        el.createSpan({
+          cls: "mse-badge mse-badge-err",
+          text: `Overtime +${session.overtimeS} s`,
+        });
+      }
+    });
+
+    if (mcAnswers.length > 0) {
+      addPropRow("Multiple choice", (el) => {
+        el.createEl("strong", {
+          text: `${mcCorrect} / ${mcAnswers.length} correct (${formatNumber(mcPointsEarned)} / ${formatNumber(mcPointsMax)} pts)`,
+        });
+        el.createSpan({ cls: "mse-muted", text: " · auto-graded" });
+      });
+    }
+
+    if (needsAgentGrading) {
+      const parts: string[] = [];
+      if (freeAnswers.length > 0) {
+        parts.push(`${freeAnswers.length} free-text`);
+      }
+      if (cardAnswers.length > 0) {
+        parts.push(`${cardAnswers.length} flashcard${cardAnswers.length === 1 ? "" : "s"}`);
+      }
+      addPropRow("Awaiting AI grading", (el) => {
+        el.createSpan({ text: parts.join(" · ") });
+      });
+    }
+
+    // Prominent Agent Grading Handoff box
+    const handoff = container.createDiv({ cls: "mse-alert mse-alert-info mse-handoff-box" });
+    handoff.createEl("strong", {
+      text: needsAgentGrading
+        ? "Next step: Grade with your AI agent"
+        : "Session saved as Markdown",
+    });
+    handoff.createEl("p", {
+      text: needsAgentGrading
+        ? "Copy the ready-to-paste grading prompt below and send it to Claude Code, Cowork, Antigravity, Codex, or Cursor. It points your agent directly to this session file, your error-type catalog, and FORMAT.md."
+        : "All multiple-choice questions are auto-graded. You can still send this session to your AI agent for mistake analysis or targeted follow-up drills.",
+    });
+
+    const handoffBtns = handoff.createDiv({ cls: "mse-btn-row" });
+
+    const copyPromptBtn = handoffBtns.createEl("button", {
+      text: "Copy agent grading prompt",
+      cls: "mod-cta",
+    });
+    copyPromptBtn.addEventListener("click", async () => {
+      if (this.sessionFile) {
+        await this.plugin.copyGradingPromptForSession(session.sessionId, this.sessionFile.path);
+      }
+    });
+
+    if (this.sessionFile) {
+      const openSessionBtn = handoffBtns.createEl("button", { text: "Open session note" });
+      openSessionBtn.addEventListener("click", async () => {
+        const leaf = this.app.workspace.getLeaf("tab");
+        await leaf.openFile(this.sessionFile!);
+      });
+    }
+
+    if (this.quizFile) {
+      const retakeBtn = handoffBtns.createEl("button", { text: "Start new attempt" });
+      retakeBtn.addEventListener("click", () => {
+        if (this.quizFile) {
+          void this.plugin.startNewExamFromQuizFile(this.quizFile);
+        }
+      });
+    }
+
+    // Per-question breakdown with solutions, rubrics, and explanations revealed
+    const sourcePath = this.getSourcePath();
+    const reportMap = new Map(session.reported.map((r) => [r.questionId, r]));
+
+    for (const ctx of this.questionContexts) {
+      if (token !== this.renderToken) {
+        return;
+      }
+      const { answer } = ctx;
+      const card = container.createEl("section", { cls: "mse-question-card mse-summary-card" });
+
+      const cardHeader = card.createDiv({ cls: "mse-question-header" });
+      const left = cardHeader.createDiv({ cls: "mse-question-meta-left" });
+      left.createSpan({ cls: "mse-question-num", text: `Question ${ctx.num}` });
+      left.createSpan({
+        cls: "mse-badge",
+        text: answer.type === "mc" ? "MC" : answer.type === "free" ? "Free-text" : "Flashcard",
+      });
+
+      if (answer.type === "mc") {
+        if (answer.result === "correct") {
+          left.createSpan({
+            cls: "mse-badge mse-badge-ok",
+            text: `Correct (${formatNumber(answer.maxPoints)} / ${formatNumber(answer.maxPoints)} pts)`,
+          });
+        } else {
+          left.createSpan({
+            cls: "mse-badge mse-badge-err",
+            text: `Incorrect (0 / ${formatNumber(answer.maxPoints)} pts)`,
+          });
+        }
+        if (answer.guessed) {
+          left.createSpan({ cls: "mse-badge mse-badge-warn", text: "Guessed" });
+        }
+      } else {
+        left.createSpan({
+          cls: "mse-badge mse-badge-warn",
+          text: `Awaiting review (max ${formatNumber(answer.maxPoints)} pts)`,
+        });
+      }
+
+      const right = cardHeader.createDiv({ cls: "mse-muted" });
+      right.createEl("code", { text: answer.answerId });
+
+      // Prompt
+      const promptEl = card.createDiv({ cls: "mse-md-body" });
+      await MarkdownRenderer.render(this.app, ctx.promptMd, promptEl, sourcePath, renderComp);
+
+      // Visual MC diff or student's text answer
+      if (answer.type === "mc") {
+        const diffWrap = card.createDiv({ cls: "mse-mc-options mse-mc-diff" });
+        for (const opt of ctx.canonicalOptions) {
+          const isCorrect = answer.correct.includes(opt.letter);
+          const isSelected = answer.selected.includes(opt.letter);
+
+          const row = diffWrap.createDiv({ cls: "mse-mc-option mse-mc-option-static" });
+          if (isCorrect) {
+            row.addClass("is-correct");
+          } else if (isSelected) {
+            row.addClass("is-incorrect");
+          }
+
+          row.createEl("strong", { cls: "mse-mc-letter", text: `${opt.letter}.` });
+          const textWrap = row.createDiv({ cls: "mse-mc-option-text" });
+          await MarkdownRenderer.render(this.app, opt.text, textWrap, sourcePath, renderComp);
+
+          if (isSelected && isCorrect) {
+            row.createSpan({ cls: "mse-badge mse-badge-ok", text: "Your choice · Correct" });
+          } else if (isSelected && !isCorrect) {
+            row.createSpan({ cls: "mse-badge mse-badge-err", text: "Your choice" });
+          } else if (isCorrect) {
+            row.createSpan({ cls: "mse-badge mse-badge-ok", text: "Correct answer" });
+          }
+        }
+      } else {
+        card.createEl("h4", { cls: "mse-sublabel", text: "Your answer" });
+        const answerBox = card.createDiv({ cls: "mse-answer-box" });
+        if (answer.answerText && answer.answerText.trim() !== "") {
+          answerBox.setText(answer.answerText);
+        } else {
+          answerBox.addClass("mse-muted");
+          answerBox.setText("(no answer)");
+        }
+      }
+
+      // Reference Solution + Rubric + Explanation (now safely revealed!)
+      const explanationMd = ctx.sourceQuestion?.explanationMd ?? null;
+      const hasSolutionBlock =
+        answer.solutionMd !== null || answer.rubricMd !== null || explanationMd !== null;
+
+      if (hasSolutionBlock) {
+        const solBox = card.createDiv({ cls: "mse-solution-box" });
+
+        if (answer.solutionMd !== null) {
+          const solHead = solBox.createDiv({ cls: "mse-solution-head" });
+          solHead.createEl("strong", { text: "Reference solution" });
+          if (answer.reference) {
+            solHead.createSpan({ cls: "mse-muted", text: `Reference: ${answer.reference}` });
+          }
+          const solBody = solBox.createDiv({ cls: "mse-md-body" });
+          await MarkdownRenderer.render(
+            this.app,
+            answer.solutionMd,
+            solBody,
+            sourcePath,
+            renderComp,
+          );
+        }
+
+        if (answer.rubricMd !== null) {
+          const rubWrap = solBox.createDiv({ cls: "mse-rubric-block" });
+          rubWrap.createEl("strong", { text: "Grading rubric" });
+          const rubBody = rubWrap.createDiv({ cls: "mse-md-body" });
+          await MarkdownRenderer.render(this.app, answer.rubricMd, rubBody, sourcePath, renderComp);
+        }
+
+        if (explanationMd !== null) {
+          const expWrap = solBox.createDiv({
+            cls: answer.solutionMd !== null || answer.rubricMd !== null ? "mse-rubric-block" : "",
+          });
+          const expHead = expWrap.createDiv({ cls: "mse-solution-head" });
+          expHead.createEl("strong", { text: "Explanation" });
+          if (answer.solutionMd === null && answer.reference) {
+            expHead.createSpan({ cls: "mse-muted", text: `Reference: ${answer.reference}` });
+          }
+          const expBody = expWrap.createDiv({ cls: "mse-md-body" });
+          await MarkdownRenderer.render(this.app, explanationMd, expBody, sourcePath, renderComp);
+        }
+      } else if (answer.reference) {
+        card.createDiv({
+          cls: "mse-muted mse-ref-line",
+          text: `Reference: ${answer.reference}`,
+        });
+      }
+
+      const reported = reportMap.get(answer.questionId);
+      if (reported) {
+        card.createDiv({
+          cls: "mse-muted mse-report-note",
+          text: `Reported (${reported.reason ?? "note"}): ${reported.comment}`,
+        });
+      }
+    }
+  }
+}

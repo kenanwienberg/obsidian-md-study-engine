@@ -1,0 +1,118 @@
+import { type App, Notice, PluginSettingTab, Setting } from "obsidian";
+import type MdStudyEnginePlugin from "./main";
+
+export interface MdStudyEngineSettings {
+  /** Vault-relative folder where sessions/, reviews/, FORMAT.md, AGENTS.md, and error-types.md live. */
+  studyFolder: string;
+  /** Show a subtle top action banner when opening a quiz or in-progress session note. */
+  showNoteBanner: boolean;
+  /** Default debounce interval (ms) for vault autosave during an active exam. */
+  autosaveDelayMs: number;
+  /** Enable number keys 1-9 to select MC options on the active question. */
+  enableMcNumberShortcuts: boolean;
+}
+
+export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
+  studyFolder: "md-study-engine",
+  showNoteBanner: true,
+  autosaveDelayMs: 800,
+  enableMcNumberShortcuts: true,
+};
+
+export class MdStudyEngineSettingTab extends PluginSettingTab {
+  private readonly plugin: MdStudyEnginePlugin;
+
+  constructor(app: App, plugin: MdStudyEnginePlugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    new Setting(containerEl).setName("Study workspace").setHeading();
+
+    const layout = this.plugin.vaultService.getStudyPaths();
+
+    new Setting(containerEl)
+      .setName("Study folder")
+      .setDesc(
+        `Vault-relative folder for exam sessions, reviews, and agent files (currently saving sessions to "${layout.sessionsDir}/"). Quizzes are discovered anywhere in your vault.`,
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("md-study-engine")
+          .setValue(this.plugin.settings.studyFolder)
+          .onChange(async (value) => {
+            this.plugin.settings.studyFolder = value.trim();
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Initialize agent files")
+      .setDesc(
+        "Creates quizzes/, sessions/, reviews/, FORMAT.md, AGENTS.md, and error-types.md inside your study folder. Never overwrites existing files and respects legacy German folder layouts (quizze/, sitzungen/, bewertungen/).",
+      )
+      .addButton((btn) =>
+        btn
+          .setButtonText("Initialize files")
+          .setCta()
+          .onClick(async () => {
+            const summary = await this.plugin.vaultService.initializeAgentFiles();
+            if (summary.created.length === 0) {
+              new Notice("All study folders and agent files already exist.");
+            } else {
+              new Notice(
+                `Initialized ${summary.created.length} item(s) in "${summary.studyFolder || "/"}".`,
+              );
+            }
+            this.display();
+          }),
+      );
+
+    new Setting(containerEl).setName("Exam experience").setHeading();
+
+    new Setting(containerEl)
+      .setName("Show action banner on quiz notes")
+      .setDesc(
+        "Displays a subtle top bar with a 'Start mock exam' button (or syntax error details) whenever you open a quiz note or an in-progress session note.",
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.showNoteBanner).onChange(async (value) => {
+          this.plugin.settings.showNoteBanner = value;
+          await this.plugin.saveSettings();
+          this.plugin.refreshActiveBanner();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Number shortcuts (1–9) for multiple choice")
+      .setDesc(
+        "Press keys 1–9 during an exam (when not typing in a text field) to toggle options on the active multiple-choice question.",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableMcNumberShortcuts)
+          .onChange(async (value) => {
+            this.plugin.settings.enableMcNumberShortcuts = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName("Autosave delay (ms)")
+      .setDesc("Debounce delay before writing in-progress answers back to the session Markdown note.")
+      .addSlider((slider) =>
+        slider
+          .setLimits(300, 3000, 100)
+          .setValue(this.plugin.settings.autosaveDelayMs)
+          .setDynamicTooltip()
+          .onChange(async (value) => {
+            this.plugin.settings.autosaveDelayMs = value;
+            await this.plugin.saveSettings();
+          }),
+      );
+  }
+}

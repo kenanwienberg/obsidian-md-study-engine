@@ -1,0 +1,328 @@
+import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
+import {
+  DEFAULT_SETTINGS,
+  type MdStudyEngineSettings,
+  MdStudyEngineSettingTab,
+} from "./settings";
+import { buildGradingPrompt } from "./templates/agentFiles";
+import { type QuizFileEntry, VaultService } from "./vaultService";
+import { ExamView, type ExamViewState, VIEW_TYPE_EXAM } from "./views/ExamView";
+import { clearNoteBanner, renderNoteBanner } from "./views/NoteBanner";
+import { QuizPickerModal, SessionPickerModal } from "./views/QuizPickerModal";
+import { type ValidationIssueGroup, ValidationModal } from "./views/ValidationModal";
+
+export default class MdStudyEnginePlugin extends Plugin {
+  settings: MdStudyEngineSettings = { ...DEFAULT_SETTINGS };
+  vaultService!: VaultService;
+
+  private bannerRefreshTimerId: number | null = null;
+
+  async onload(): Promise<void> {
+    await this.loadSettings();
+
+    this.vaultService = new VaultService(
+      this.app,
+      () => this.settings.studyFolder,
+      this.manifest.version,
+    );
+
+    this.registerView(VIEW_TYPE_EXAM, (leaf) => new ExamView(leaf, this));
+
+    this.addSettingTab(new MdStudyEngineSettingTab(this.app, this));
+
+    this.addRibbonIcon("graduation-cap", "MD Study Engine: Open quiz picker", () => {
+      void this.openQuizPicker();
+    });
+
+    this.addCommand({
+      id: "start-exam-current-note",
+      name: "Start mock exam from current note",
+      callback: () => {
+        void this.startFromActiveNote();
+      },
+    });
+
+    this.addCommand({
+      id: "open-quiz-picker",
+      name: "Open quiz picker",
+      callback: () => {
+        void this.openQuizPicker();
+      },
+    });
+
+    this.addCommand({
+      id: "resume-exam-session",
+      name: "Resume in-progress exam session",
+      callback: () => {
+        void this.openInProgressSessionPicker();
+      },
+    });
+
+    this.addCommand({
+      id: "validate-current-quiz",
+      name: "Validate current quiz note",
+      callback: () => {
+        void this.validateActiveQuizNote();
+      },
+    });
+
+    this.addCommand({
+      id: "validate-all-quizzes",
+      name: "Validate all quiz notes in vault",
+      callback: () => {
+        void this.validateAllVaultQuizzes();
+      },
+    });
+
+    this.addCommand({
+      id: "initialize-agent-files",
+      name: "Initialize agent files (FORMAT.md, AGENTS.md, error-types.md)",
+      callback: async () => {
+        const result = await this.vaultService.initializeAgentFiles();
+        if (result.created.length === 0) {
+          new Notice("All study folders and agent files already exist.");
+        } else {
+          new Notice(
+            `Initialized ${result.created.length} item(s) in "${result.studyFolder || "/"}".`,
+          );
+        }
+      },
+    });
+
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => {
+        this.refreshActiveBanner();
+      }),
+    );
+
+    this.registerEvent(
+      this.app.metadataCache.on("changed", (file) => {
+        const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (activeView?.file?.path === file.path) {
+          this.scheduleBannerRefresh();
+        }
+      }),
+    );
+
+    this.app.workspace.onLayoutReady(() => {
+      this.refreshActiveBanner();
+    });
+  }
+
+  onunload(): void {
+    if (this.bannerRefreshTimerId !== null) {
+      window.clearTimeout(this.bannerRefreshTimerId);
+      this.bannerRefreshTimerId = null;
+    }
+
+    // Remove any injected banners from open MarkdownViews cleanly
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof MarkdownView) {
+        clearNoteBanner(leaf.view);
+      }
+    }
+  }
+
+  async loadSettings(): Promise<void> {
+    const saved = (await this.loadData()) as Partial<MdStudyEngineSettings> | null;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
+  }
+
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+
+  private scheduleBannerRefresh(): void {
+    if (this.bannerRefreshTimerId !== null) {
+      window.clearTimeout(this.bannerRefreshTimerId);
+    }
+    this.bannerRefreshTimerId = window.setTimeout(() => {
+      this.bannerRefreshTimerId = null;
+      this.refreshActiveBanner();
+    }, 250);
+  }
+
+  refreshActiveBanner(): void {
+    const activeView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!activeView) {
+      return;
+    }
+    const file = activeView.file;
+    if (!file) {
+      clearNoteBanner(activeView);
+      return;
+    }
+    void renderNoteBanner(this, activeView, file);
+  }
+
+  async openQuizPicker(): Promise<void> {
+    const entries = await this.vaultService.discoverAllQuizzes();
+    if (entries.length === 0) {
+      new Notice("No quiz notes (exam: quiz) found in this vault yet.");
+      return;
+    }
+
+    new QuizPickerModal(this.app, entries, (entry: QuizFileEntry) => {
+      if (entry.quiz) {
+        void this.startNewExamFromQuizFile(entry.file);
+      } else {
+        const paths = this.vaultService.getStudyPaths();
+        new ValidationModal(
+          this.app,
+          "Quiz validation errors",
+          [{ filePath: entry.file.path, file: entry.file, errors: entry.errors }],
+          paths.formatFile,
+        ).open();
+      }
+    }).open();
+  }
+
+  async openInProgressSessionPicker(): Promise<void> {
+    const sessions = await this.vaultService.discoverInProgressSessions();
+    if (sessions.length === 0) {
+      new Notice("No in-progress exam sessions found.");
+      return;
+    }
+
+    new SessionPickerModal(this.app, sessions, (entry) => {
+      void this.openSessionFileInExamView(entry.file);
+    }).open();
+  }
+
+  async startFromActiveNote(): Promise<void> {
+    const file = this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice("Open a quiz note (exam: quiz) first, or use 'Open quiz picker'.");
+      return;
+    }
+
+    const docType = this.vaultService.getCachedDocumentType(file);
+    if (docType === "session") {
+      await this.openSessionFileInExamView(file);
+      return;
+    }
+
+    await this.startNewExamFromQuizFile(file);
+  }
+
+  async startNewExamFromQuizFile(file: TFile): Promise<void> {
+    const { quiz, errors } = await this.vaultService.loadQuizFile(file);
+    if (!quiz) {
+      const paths = this.vaultService.getStudyPaths();
+      new ValidationModal(
+        this.app,
+        "Quiz validation errors",
+        [{ filePath: file.path, file, errors }],
+        paths.formatFile,
+      ).open();
+      return;
+    }
+
+    try {
+      const { file: sessionFile } = await this.vaultService.createNewSessionFile(quiz);
+      await this.openExamLeaf({
+        sessionPath: sessionFile.path,
+        quizPath: file.path,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`Failed to start mock exam: ${msg}`);
+    }
+  }
+
+  async openSessionFileInExamView(sessionFile: TFile): Promise<void> {
+    await this.openExamLeaf({
+      sessionPath: sessionFile.path,
+      quizPath: null,
+    });
+  }
+
+  private async openExamLeaf(state: ExamViewState): Promise<void> {
+    // Reuse an already-open ExamView tab if it shows the exact same session
+    if (state.sessionPath) {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_EXAM)) {
+        const existingState = leaf.getViewState().state as ExamViewState | undefined;
+        if (existingState?.sessionPath === state.sessionPath) {
+          this.app.workspace.setActiveLeaf(leaf, { focus: true });
+          return;
+        }
+      }
+    }
+
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.setViewState({
+      type: VIEW_TYPE_EXAM,
+      active: true,
+      state,
+    });
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+  }
+
+  async validateActiveQuizNote(): Promise<void> {
+    const file = this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice("No active note to validate.");
+      return;
+    }
+
+    const { quiz, errors } = await this.vaultService.loadQuizFile(file);
+    if (quiz) {
+      new Notice(
+        `Valid quiz: "${quiz.title}" (${quiz.questions.length} question${quiz.questions.length === 1 ? "" : "s"}).`,
+      );
+      return;
+    }
+
+    const paths = this.vaultService.getStudyPaths();
+    new ValidationModal(
+      this.app,
+      "Quiz validation errors",
+      [{ filePath: file.path, file, errors }],
+      paths.formatFile,
+    ).open();
+  }
+
+  async validateAllVaultQuizzes(): Promise<void> {
+    const { entries, duplicateErrors } = await this.vaultService.validateAllQuizzes();
+    if (entries.length === 0) {
+      new Notice("No quiz notes (exam: quiz) found in this vault.");
+      return;
+    }
+
+    const issueGroups: ValidationIssueGroup[] = [];
+    for (const entry of entries) {
+      const dupForFile = duplicateErrors.get(entry.file.path) ?? [];
+      const combined = [...entry.errors, ...dupForFile];
+      if (combined.length > 0) {
+        issueGroups.push({
+          filePath: entry.file.path,
+          file: entry.file,
+          errors: combined,
+        });
+      }
+    }
+
+    if (issueGroups.length === 0) {
+      const totalQuestions = entries.reduce((sum, e) => sum + (e.quiz?.questions.length ?? 0), 0);
+      new Notice(
+        `All ${entries.length} quiz note${entries.length === 1 ? "" : "s"} valid (${totalQuestions} questions total).`,
+      );
+      return;
+    }
+
+    const paths = this.vaultService.getStudyPaths();
+    new ValidationModal(
+      this.app,
+      "Vault quiz validation errors",
+      issueGroups,
+      paths.formatFile,
+    ).open();
+  }
+
+  async copyGradingPromptForSession(sessionId: string, sessionFilePath: string): Promise<void> {
+    const paths = this.vaultService.getStudyPaths();
+    const prompt = buildGradingPrompt(sessionId, sessionFilePath, paths);
+    await navigator.clipboard.writeText(prompt);
+    new Notice("Agent grading prompt copied to clipboard.");
+  }
+}
