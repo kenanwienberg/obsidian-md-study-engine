@@ -1,7 +1,7 @@
 {
   "name": "obsidian-md-study-engine",
   "version": "0.2.5",
-  "description": "Agent-first Markdown mock exams inside Obsidian",
+  "description": "Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.",
   "main": "main.js",
   "type": "module",
   "scripts": {

@@ -1,6 +1,6 @@
 # MD Study Engine
 
-An **agent-first**, local-first Markdown mock exam engine natively inside Obsidian — zero Python, zero local server, zero mandatory API keys.
+Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.
 
 ## How It Works (3-Step Loop)
 
