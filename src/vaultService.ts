@@ -2,6 +2,7 @@ import { type App, TFile, TFolder, normalizePath } from "obsidian";
 import {
   type FormatError,
   FormatException,
+  type GradedAttemptSource,
   type Question,
   type Quiz,
   type Review,
@@ -9,6 +10,7 @@ import {
   type SessionScoreSummary,
   allocateSessionId,
   checkQuizzesUniqueness,
+  collectWeakQuestionIds,
   compareQuizDisplayOrder,
   computeSessionScore,
   createSessionFromQuiz,
@@ -478,12 +480,10 @@ export class VaultService {
     return taken;
   }
 
-  /** Discover recent submitted sessions (with matching review status & score) for Study Hub. */
-  async discoverRecentSubmittedSessions(limit = 6): Promise<SubmittedSessionSummaryEntry[]> {
-    const markdownFiles = this.app.vault.getMarkdownFiles();
+  /** All parseable submitted sessions in the vault (malformed session notes are skipped). */
+  private async loadSubmittedSessions(): Promise<Array<{ file: TFile; session: Session }>> {
     const candidates: Array<{ file: TFile; session: Session }> = [];
-
-    for (const file of markdownFiles) {
+    for (const file of this.app.vault.getMarkdownFiles()) {
       if (this.getCachedDocumentType(file) !== "session") {
         continue;
       }
@@ -494,9 +494,31 @@ export class VaultService {
           candidates.push({ file, session });
         }
       } catch {
-        // Skip malformed session files in recent list
+        // Skip malformed session files
       }
     }
+    return candidates;
+  }
+
+  /**
+   * Question IDs to repeat: the latest graded attempt (MC result or review points) was wrong,
+   * partial, or guessed. Read-only scan of existing session and review notes.
+   */
+  async collectWeakQuestionIds(): Promise<Set<string>> {
+    const history: GradedAttemptSource[] = [];
+    for (const { file, session } of await this.loadSubmittedSessions()) {
+      const needsReview = session.answers.some((a) => a.type !== "mc");
+      const review = needsReview
+        ? ((await this.findReviewForSession(session, file.path))?.review ?? null)
+        : null;
+      history.push({ session, review });
+    }
+    return collectWeakQuestionIds(history);
+  }
+
+  /** Discover recent submitted sessions (with matching review status & score) for Study Hub. */
+  async discoverRecentSubmittedSessions(limit = 6): Promise<SubmittedSessionSummaryEntry[]> {
+    const candidates = await this.loadSubmittedSessions();
 
     candidates.sort((a, b) => {
       const timeA = a.session.submittedAt ?? a.session.startedAt;
