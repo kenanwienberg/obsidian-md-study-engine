@@ -7,6 +7,13 @@ on:
       - "[0-9]+.[0-9]+.[0-9]+"
       # Pre-release for BRAT testing, e.g. 0.2.6-beta.1 (never marked as latest)
       - "[0-9]+.[0-9]+.[0-9]+-*"
+  # One-click release from the Actions tab: "Run workflow" on main, enter the version.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.2.6-beta.1 (pre-release) or 0.2.6 (stable, must equal manifest.json)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -14,6 +21,9 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    env:
+      # Tag push: the tag name. Manual run: the entered version.
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
 
     steps:
       - name: Checkout repository
@@ -28,10 +38,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Validate manual run
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Error: run this workflow on main (it ran on ${GITHUB_REF})."
+            exit 1
+          fi
+          if ! [[ "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: '${RELEASE_VERSION}' is not a version like 0.2.6 or 0.2.6-beta.1."
+            exit 1
+          fi
+          # Never touch an existing release such as 0.2.5.
+          if git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_VERSION}" >/dev/null; then
+            echo "Error: tag ${RELEASE_VERSION} already exists. Pick a new version."
+            exit 1
+          fi
+
       - name: Determine release type
         id: release_type
         run: |
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+          if [[ "${RELEASE_VERSION}" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
@@ -41,8 +68,8 @@ jobs:
         if: steps.release_type.outputs.prerelease == 'false'
         run: |
           MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
-          if [ "${GITHUB_REF_NAME}" != "${MANIFEST_VERSION}" ]; then
-            echo "Error: Git tag '${GITHUB_REF_NAME}' does not match manifest.json version '${MANIFEST_VERSION}'."
+          if [ "${RELEASE_VERSION}" != "${MANIFEST_VERSION}" ]; then
+            echo "Error: Version '${RELEASE_VERSION}' does not match manifest.json version '${MANIFEST_VERSION}'."
             exit 1
           fi
 
@@ -50,7 +77,7 @@ jobs:
         if: steps.release_type.outputs.prerelease == 'true'
         run: |
           node -e '
-            const tag = process.env.GITHUB_REF_NAME;
+            const tag = process.env.RELEASE_VERSION;
             const base = tag.split("-")[0].split(".").map(Number);
             const current = require("./manifest.json").version.split("-")[0].split(".").map(Number);
             for (let i = 0; i < 3; i++) {
@@ -81,7 +108,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
-            manifest.version = process.env.GITHUB_REF_NAME;
+            manifest.version = process.env.RELEASE_VERSION;
             fs.writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
           '
           cat manifest.json
@@ -89,8 +116,10 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_VERSION }}
+          name: ${{ env.RELEASE_VERSION }}
+          # Manual run: creates the tag on the commit this run checked out.
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           draft: false
           prerelease: ${{ steps.release_type.outputs.prerelease }}

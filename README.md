@@ -50,6 +50,11 @@ npm test
 npm run build
 ```
 
+## Releasing
+
+- **Stable:** bump with `npm version <x.y.z>`, then push the tag (or run the workflow below with the same version).
+- **Pre-release for BRAT testing:** on GitHub open *Actions → Release Obsidian plugin → Run workflow*, keep the branch on `main`, and enter a version newer than `manifest.json`, e.g. `0.2.6-beta.1`. It is published as a pre-release and never marked as latest.
+
 ## License
 
 [MIT](LICENSE)
