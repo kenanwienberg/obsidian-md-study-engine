@@ -10,6 +10,7 @@ import {
   type SessionScoreSummary,
   allocateSessionId,
   checkQuizzesUniqueness,
+  collectPracticedQuestionIds,
   collectWeakQuestionIds,
   compareQuizDisplayOrder,
   computeSessionScore,
@@ -65,6 +66,28 @@ export interface SubmittedSessionSummaryEntry {
   readonly score: SessionScoreSummary;
 }
 
+interface CachedSessionParse {
+  readonly mtime: number;
+  readonly size: number;
+  readonly session: Session | null;
+  /** Format errors of a malformed session; `null` for unexpected (non-format) parse failures. */
+  readonly errors: readonly FormatError[] | null;
+}
+
+interface CachedReviewParse {
+  readonly mtime: number;
+  readonly size: number;
+  readonly sessionKey: string;
+  readonly review: Review | null;
+  readonly errors: readonly FormatError[];
+}
+
+/** Session/review notes by frontmatter `session_id` and by basename, built once per scan. */
+interface SessionDocIndex {
+  readonly byId: Map<string, TFile[]>;
+  readonly byBasename: Map<string, TFile[]>;
+}
+
 export interface InitializeResult {
   readonly studyFolder: string;
   readonly created: string[];
@@ -76,6 +99,13 @@ export class VaultService {
   private readonly getStudyFolder: () => string;
   private readonly getSessionStorageMode: () => SessionStorageMode;
   private readonly pluginVersion: string;
+  /**
+   * Parsed session notes by path, reused while the file's mtime and size are unchanged.
+   * Pure read cache: it is rebuilt from the notes on demand and never written anywhere.
+   */
+  private readonly sessionParseCache = new Map<string, CachedSessionParse>();
+  /** Parsed review notes by path, keyed additionally by the session file they were validated against. */
+  private readonly reviewParseCache = new Map<string, CachedReviewParse>();
 
   constructor(
     app: App,
@@ -303,40 +333,54 @@ export class VaultService {
     return found;
   }
 
-  /** Discover all in-progress session notes in the vault. */
-  async discoverInProgressSessions(): Promise<SessionFileEntry[]> {
-    const markdownFiles = this.app.vault.getMarkdownFiles();
+  /**
+   * Every session note in the vault, parsed. Unchanged files come from an in-memory cache
+   * (checked by mtime and size), so repeated calls only re-parse notes that were edited.
+   */
+  private async scanSessionFiles(): Promise<SessionFileEntry[]> {
     const results: SessionFileEntry[] = [];
+    const seen = new Set<string>();
 
-    for (const file of markdownFiles) {
+    for (const file of this.app.vault.getMarkdownFiles()) {
       const cachedType = this.getCachedDocumentType(file);
-      let isSession = cachedType === "session";
       let content: string | null = null;
-
       if (cachedType === undefined) {
+        // Fallback only when Obsidian's metadata cache hasn't indexed a file yet
         content = await this.app.vault.cachedRead(file);
-        isSession = detectDocumentType(content) === "session";
-      }
-
-      if (!isSession) {
+        if (detectDocumentType(content) !== "session") continue;
+      } else if (cachedType !== "session") {
         continue;
       }
 
-      if (content === null) {
-        content = await this.app.vault.cachedRead(file);
+      seen.add(file.path);
+      let cached = this.sessionParseCache.get(file.path);
+      if (!cached || cached.mtime !== file.stat.mtime || cached.size !== file.stat.size) {
+        content ??= await this.app.vault.cachedRead(file);
+        cached = parseSessionForCache(content, file);
+        this.sessionParseCache.set(file.path, cached);
       }
-      try {
-        const session = parseSession(content, file.path);
-        if (session.status === "in_progress") {
-          results.push({ file, session, errors: [] });
-        }
-      } catch (err: unknown) {
-        if (err instanceof FormatException) {
-          results.push({ file, session: null, errors: err.errors });
-        }
+      if (cached.session) {
+        results.push({ file, session: cached.session, errors: [] });
+      } else if (cached.errors) {
+        results.push({ file, session: null, errors: cached.errors });
       }
     }
 
+    // Forget deleted or renamed notes.
+    for (const path of this.sessionParseCache.keys()) {
+      if (!seen.has(path)) this.sessionParseCache.delete(path);
+    }
+    for (const path of this.reviewParseCache.keys()) {
+      if (this.app.vault.getAbstractFileByPath(path) === null) this.reviewParseCache.delete(path);
+    }
+    return results;
+  }
+
+  /** Discover all in-progress session notes in the vault (malformed ones are listed with errors). */
+  async discoverInProgressSessions(): Promise<SessionFileEntry[]> {
+    const results = (await this.scanSessionFiles()).filter(
+      (e) => e.session === null || e.session.status === "in_progress",
+    );
     results.sort((a, b) => b.file.stat.mtime - a.file.stat.mtime);
     return results;
   }
@@ -394,6 +438,7 @@ export class VaultService {
   async findReviewForSession(
     session: Session,
     sessionFilePath: string,
+    scan?: { readonly index: SessionDocIndex; readonly sessionFile: TFile },
   ): Promise<ReviewLookupResult | null> {
     const primaryReviewsDir = this.getReviewsDirForSession(sessionFilePath);
     const centralReviewsDir = this.getStudyPaths().reviewsDir;
@@ -403,21 +448,69 @@ export class VaultService {
       normalizePath(joinVaultPath(centralReviewsDir, `${session.sessionId}.md`)),
     ]);
 
+    const load = (file: TFile) =>
+      scan ? this.loadReviewFileCached(file, session, scan.sessionFile) : this.loadReviewFile(file, session);
+
     for (const candidate of candidatePaths) {
       const abstract = this.app.vault.getAbstractFileByPath(candidate);
       if (abstract instanceof TFile) {
-        return this.loadReviewFile(abstract, session);
+        return load(abstract);
       }
     }
 
     // Fallback: a review anywhere in the vault whose frontmatter session_id matches, closest to the session first.
-    const fallback = this.findDocumentsForSessionId("review", session.sessionId);
+    const fallback = this.findDocumentsForSessionId("review", session.sessionId, scan?.index);
     const pickedPath = pickClosestPath(
       fallback.map((file) => file.path),
       sessionFilePath,
     );
     const picked = fallback.find((file) => file.path === pickedPath);
-    return picked ? this.loadReviewFile(picked, session) : null;
+    return picked ? load(picked) : null;
+  }
+
+  /** Like `loadReviewFile`, but reuses the parse while review and session file are unchanged. */
+  private async loadReviewFileCached(
+    file: TFile,
+    session: Session,
+    sessionFile: TFile,
+  ): Promise<ReviewLookupResult> {
+    const sessionKey = `${sessionFile.path}|${sessionFile.stat.mtime}|${sessionFile.stat.size}`;
+    const cached = this.reviewParseCache.get(file.path);
+    if (
+      cached &&
+      cached.mtime === file.stat.mtime &&
+      cached.size === file.stat.size &&
+      cached.sessionKey === sessionKey
+    ) {
+      return { file, review: cached.review, errors: cached.errors };
+    }
+    const result = await this.loadReviewFile(file, session);
+    this.reviewParseCache.set(file.path, {
+      mtime: file.stat.mtime,
+      size: file.stat.size,
+      sessionKey,
+      review: result.review,
+      errors: result.errors,
+    });
+    return result;
+  }
+
+  /** One pass over the metadata cache: review notes by `session_id` and by basename. */
+  private buildReviewIndex(): SessionDocIndex {
+    const byId = new Map<string, TFile[]>();
+    const byBasename = new Map<string, TFile[]>();
+    const push = (map: Map<string, TFile[]>, key: string, file: TFile) => {
+      const list = map.get(key);
+      if (list) list.push(file);
+      else map.set(key, [file]);
+    };
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (this.getCachedDocumentType(file) !== "review") continue;
+      const sid = this.getCachedSessionId(file);
+      if (sid !== null) push(byId, sid, file);
+      else push(byBasename, file.basename, file);
+    }
+    return { byId, byBasename };
   }
 
   /**
@@ -437,7 +530,14 @@ export class VaultService {
    * Cached session or review notes for a session ID. Frontmatter `session_id` matches win;
    * a bare filename match is only used when no note declares that ID in its frontmatter.
    */
-  private findDocumentsForSessionId(docType: "session" | "review", sessionId: string): TFile[] {
+  private findDocumentsForSessionId(
+    docType: "session" | "review",
+    sessionId: string,
+    index?: SessionDocIndex,
+  ): TFile[] {
+    if (index) {
+      return index.byId.get(sessionId) ?? index.byBasename.get(sessionId) ?? [];
+    }
     const byFrontmatter: TFile[] = [];
     const byBasename: TFile[] = [];
     for (const file of this.app.vault.getMarkdownFiles()) {
@@ -483,19 +583,8 @@ export class VaultService {
   /** All parseable submitted sessions in the vault (malformed session notes are skipped). */
   private async loadSubmittedSessions(): Promise<Array<{ file: TFile; session: Session }>> {
     const candidates: Array<{ file: TFile; session: Session }> = [];
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (this.getCachedDocumentType(file) !== "session") {
-        continue;
-      }
-      const content = await this.app.vault.cachedRead(file);
-      try {
-        const session = parseSession(content, file.path);
-        if (session.status === "submitted") {
-          candidates.push({ file, session });
-        }
-      } catch {
-        // Skip malformed session files
-      }
+    for (const { file, session } of await this.scanSessionFiles()) {
+      if (session?.status === "submitted") candidates.push({ file, session });
     }
     return candidates;
   }
@@ -506,14 +595,22 @@ export class VaultService {
    */
   async collectWeakQuestionIds(): Promise<Set<string>> {
     const history: GradedAttemptSource[] = [];
+    const index = this.buildReviewIndex();
     for (const { file, session } of await this.loadSubmittedSessions()) {
       const needsReview = session.answers.some((a) => a.type !== "mc");
       const review = needsReview
-        ? ((await this.findReviewForSession(session, file.path))?.review ?? null)
+        ? ((await this.findReviewForSession(session, file.path, { index, sessionFile: file }))
+            ?.review ?? null)
         : null;
       history.push({ session, review });
     }
     return collectWeakQuestionIds(history);
+  }
+
+  /** Question IDs answered in at least one submitted session ("material covered"). */
+  async collectPracticedQuestionIds(): Promise<Set<string>> {
+    const sessions = await this.loadSubmittedSessions();
+    return collectPracticedQuestionIds(sessions.map((s) => s.session));
   }
 
   /** Discover recent submitted sessions (with matching review status & score) for Study Hub. */
@@ -528,8 +625,12 @@ export class VaultService {
 
     const top = candidates.slice(0, limit);
     const results: SubmittedSessionSummaryEntry[] = [];
+    const index = this.buildReviewIndex();
     for (const item of top) {
-      const reviewLookup = await this.findReviewForSession(item.session, item.file.path);
+      const reviewLookup = await this.findReviewForSession(item.session, item.file.path, {
+        index,
+        sessionFile: item.file,
+      });
       const review = reviewLookup?.review ?? null;
       results.push({
         file: item.file,
@@ -677,6 +778,19 @@ export class VaultService {
       studyFolder: paths.studyFolder,
       created,
       skipped,
+    };
+  }
+}
+
+function parseSessionForCache(content: string, file: TFile): CachedSessionParse {
+  const base = { mtime: file.stat.mtime, size: file.stat.size };
+  try {
+    return { ...base, session: parseSession(content, file.path), errors: [] };
+  } catch (err: unknown) {
+    return {
+      ...base,
+      session: null,
+      errors: err instanceof FormatException ? err.errors : null,
     };
   }
 }

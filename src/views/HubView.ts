@@ -1,5 +1,5 @@
 import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
-import { formatNumber } from "../formats";
+import { computeCoverage, formatCoverage, formatNumber } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
 import type {
@@ -15,6 +15,8 @@ export class HubView extends ItemView {
   private readonly plugin: MdStudyEnginePlugin;
   private filterQuery = "";
   private renderToken = 0;
+  /** Questions answered in a submitted session, for the "x/y practiced" hint per set. */
+  private practicedQuestionIds: ReadonlySet<string> = new Set();
   private allQuizzes: QuizFileEntry[] = [];
   private inProgressQuizIds = new Set<string>();
   private quizListEl: HTMLElement | null = null;
@@ -103,10 +105,11 @@ export class HubView extends ItemView {
 
   async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
-    const [quizzes, inProgress, recentSubmitted] = await Promise.all([
+    const [quizzes, inProgress, recentSubmitted, practiced] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
       this.plugin.vaultService.discoverRecentSubmittedSessions(6),
+      this.plugin.vaultService.collectPracticedQuestionIds(),
     ]);
     if (token !== this.renderToken) {
       return;
@@ -114,6 +117,7 @@ export class HubView extends ItemView {
 
     this.clearFeedbackTimers();
     this.allQuizzes = quizzes;
+    this.practicedQuestionIds = practiced;
     this.inProgressQuizIds = new Set(
       inProgress.flatMap((e) => (e.session ? [e.session.quizId] : [])),
     );
@@ -665,6 +669,14 @@ export class HubView extends ItemView {
           if (entry.quiz.timeMin !== null) {
             metaParts.push(`${entry.quiz.timeMin} min`);
           }
+          metaParts.push(
+            formatCoverage(
+              computeCoverage(
+                new Set(entry.quiz.questions.map((item) => item.questionId)),
+                this.practicedQuestionIds,
+              ),
+            ),
+          );
           metaRow.createSpan({ cls: "mse-muted", text: metaParts.join(" · ") });
 
           if (entry.quiz.tags.length > 0) {

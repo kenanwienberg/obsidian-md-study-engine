@@ -5,9 +5,12 @@ import {
   type Quiz,
   type SubjectGroup,
   SubjectSelection,
+  addCoverage,
   buildCustomExamQuiz,
   collectAvailableTags,
+  computeCoverage,
   filterQuestionsForCustomExam,
+  formatCoverage,
   formatNumber,
   groupBySubject,
   summarizeQuestionPool,
@@ -41,6 +44,9 @@ export class CustomExamModal extends Modal {
   /** Questions whose latest graded attempt was wrong, partial, or guessed (see formats/mistakes.ts). */
   private readonly weakQuestionIds: ReadonlySet<string>;
   private onlyMistakes = false;
+  /** Questions answered in at least one submitted session (see formats/coverage.ts). */
+  private readonly practicedQuestionIds: ReadonlySet<string>;
+  private onlyUnpracticed = false;
   private selectedTypes: Set<QuestionType> = new Set(["mc", "free", "card"]);
   private selectedTags: Set<string> = new Set();
 
@@ -70,10 +76,12 @@ export class CustomExamModal extends Modal {
     plugin: MdStudyEnginePlugin,
     entries: readonly QuizFileEntry[],
     weakQuestionIds: ReadonlySet<string> = new Set(),
+    practicedQuestionIds: ReadonlySet<string> = new Set(),
   ) {
     super(app);
     this.plugin = plugin;
     this.weakQuestionIds = weakQuestionIds;
+    this.practicedQuestionIds = practicedQuestionIds;
     const valid = entries
       .filter((e): e is QuizFileEntry & { quiz: Quiz } => e.quiz !== null)
       .map((entry) => ({ entry, quiz: entry.quiz, folder: entry.folder || "/" }));
@@ -175,9 +183,9 @@ export class CustomExamModal extends Modal {
       });
     }
 
-    // 2b. Repeat mistakes (derived from past sessions + reviews, no extra state)
+    // 2b. Repeat mistakes / not practiced yet (derived from past sessions + reviews, no extra state)
     const mistakesSection = contentEl.createDiv({ cls: "mse-mixer-section" });
-    mistakesSection.createEl("strong", { text: "Repeat mistakes" });
+    mistakesSection.createEl("strong", { text: "Focus" });
     const mistakesLabel = mistakesSection.createEl("label", { cls: "mse-chip-toggle" });
     const mistakesInput = mistakesLabel.createEl("input", { attr: { type: "checkbox" } });
     mistakesInput.checked = this.onlyMistakes;
@@ -186,6 +194,16 @@ export class CustomExamModal extends Modal {
     });
     mistakesInput.addEventListener("change", () => {
       this.onlyMistakes = mistakesInput.checked;
+      this.refreshMatchSummary();
+    });
+    const unpracticedLabel = mistakesSection.createEl("label", { cls: "mse-chip-toggle" });
+    const unpracticedInput = unpracticedLabel.createEl("input", { attr: { type: "checkbox" } });
+    unpracticedInput.checked = this.onlyUnpracticed;
+    unpracticedLabel.createSpan({
+      text: "Only material I haven't practiced yet",
+    });
+    unpracticedInput.addEventListener("change", () => {
+      this.onlyUnpracticed = unpracticedInput.checked;
       this.refreshMatchSummary();
     });
     this.mistakesNoteEl = mistakesSection.createDiv({ cls: "mse-muted" });
@@ -409,6 +427,10 @@ export class CustomExamModal extends Modal {
         cls: "mse-muted mse-mixer-count",
         text: `${item.quiz.questions.length} q`,
       });
+      qLabel.createSpan({
+        cls: "mse-muted mse-mixer-coverage",
+        text: formatCoverage(this.coverageOf([item])),
+      });
 
       this.quizCheckboxes.set(item.quiz.quizId, qInput);
       qInput.addEventListener("change", () => {
@@ -440,7 +462,8 @@ export class CustomExamModal extends Modal {
       const countQ = (list: readonly ValidQuizEntry[]) =>
         list.reduce((sum, i) => sum + i.quiz.questions.length, 0);
       const totalQ = countQ(group.items);
-      summaryEl.setText(state === "some" ? `${countQ(items)} of ${totalQ} q` : `${totalQ} q`);
+      const counts = state === "some" ? `${countQ(items)} of ${totalQ} q` : `${totalQ} q`;
+      summaryEl.setText(`${counts} · ${formatCoverage(this.coverageOf(group.items))}`);
     }
   }
 
@@ -495,7 +518,7 @@ export class CustomExamModal extends Modal {
         : filterQuestionsForCustomExam(selectedQuizzes, {
             types: [...this.selectedTypes],
             tags: [...this.selectedTags],
-            onlyQuestionIds: this.onlyMistakes ? this.weakQuestionIds : undefined,
+            onlyQuestionIds: this.getFocusQuestionIds(),
           });
 
     this.refreshMistakesNote(selectedQuizzes);
@@ -543,28 +566,57 @@ export class CustomExamModal extends Modal {
     }
   }
 
+  /** Practiced vs. total questions of the given sets (unique question IDs per set). */
+  private coverageOf(items: readonly ValidQuizEntry[]) {
+    return items
+      .map((i) =>
+        computeCoverage(
+          new Set(i.quiz.questions.map((q) => q.questionId)),
+          this.practicedQuestionIds,
+        ),
+      )
+      .reduce(addCoverage, { practiced: 0, total: 0 });
+  }
+
+  /**
+   * Allow-list for the draw. With both focus options on, a question qualifies if it is either
+   * still weak or not practiced yet ("everything still open").
+   */
+  private getFocusQuestionIds(): ReadonlySet<string> | undefined {
+    if (!this.onlyMistakes && !this.onlyUnpracticed) return undefined;
+    const ids = new Set<string>();
+    if (this.onlyMistakes) for (const id of this.weakQuestionIds) ids.add(id);
+    if (this.onlyUnpracticed) {
+      for (const v of this.validEntries) {
+        for (const q of v.quiz.questions) {
+          if (!this.practicedQuestionIds.has(q.questionId)) ids.add(q.questionId);
+        }
+      }
+    }
+    return ids;
+  }
+
   private refreshMistakesNote(selectedQuizzes: readonly Quiz[]): void {
     if (!this.mistakesNoteEl) return;
-    if (this.weakQuestionIds.size === 0) {
-      this.mistakesNoteEl.setText(
-        "Nothing to repeat yet: no graded wrong, partial, or guessed answers found.",
-      );
-      return;
-    }
+    const plural = (n: number) => (n === 1 ? "" : "s");
     if (selectedQuizzes.length === 0) {
-      this.mistakesNoteEl.setText(
-        `${this.weakQuestionIds.size} question${this.weakQuestionIds.size === 1 ? "" : "s"} to repeat across all sets. Select a subject first.`,
-      );
+      const weak =
+        this.weakQuestionIds.size === 0
+          ? "Nothing to repeat yet: no graded wrong, partial, or guessed answers found."
+          : `${this.weakQuestionIds.size} question${plural(this.weakQuestionIds.size)} to repeat across all sets.`;
+      this.mistakesNoteEl.setText(`${weak} Select a subject first.`);
       return;
     }
-    let inSelection = 0;
+    let weakInSelection = 0;
+    let unpracticedInSelection = 0;
     for (const quiz of selectedQuizzes) {
       for (const q of quiz.questions) {
-        if (this.weakQuestionIds.has(q.questionId)) inSelection += 1;
+        if (this.weakQuestionIds.has(q.questionId)) weakInSelection += 1;
+        if (!this.practicedQuestionIds.has(q.questionId)) unpracticedInSelection += 1;
       }
     }
     this.mistakesNoteEl.setText(
-      `${inSelection} question${inSelection === 1 ? "" : "s"} to repeat in the selected sets. A question drops out once its latest graded attempt is fully correct.`,
+      `In the selected sets: ${weakInSelection} question${plural(weakInSelection)} to repeat, ${unpracticedInSelection} not practiced yet. A question drops out of "repeat" once its latest graded attempt is fully correct.`,
     );
   }
 
@@ -585,7 +637,7 @@ export class CustomExamModal extends Modal {
       {
         types: [...this.selectedTypes],
         tags: [...this.selectedTags],
-        onlyQuestionIds: this.onlyMistakes ? this.weakQuestionIds : undefined,
+        onlyQuestionIds: this.getFocusQuestionIds(),
         targetMode: this.targetMode,
         count: this.desiredCount,
         targetPoints: this.desiredPoints,
