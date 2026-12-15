@@ -16,6 +16,7 @@ export class HubView extends ItemView {
   private filterQuery = "";
   private renderToken = 0;
   private allQuizzes: QuizFileEntry[] = [];
+  private inProgressQuizIds = new Set<string>();
   private quizListEl: HTMLElement | null = null;
   private feedbackTimers: number[] = [];
 
@@ -113,6 +114,9 @@ export class HubView extends ItemView {
 
     this.clearFeedbackTimers();
     this.allQuizzes = quizzes;
+    this.inProgressQuizIds = new Set(
+      inProgress.flatMap((e) => (e.session ? [e.session.quizId] : [])),
+    );
     const status = this.plugin.vaultService.getAgentFilesStatus();
     const suggestedFolder = this.plugin.vaultService.detectSuggestedStudyFolder();
 
@@ -142,9 +146,9 @@ export class HubView extends ItemView {
 
     const validateControl = this.createIconButton(headerActions, {
       icon: "shield-check",
-      text: "Validate quizzes",
+      text: "Validate sets",
       cls: "mse-btn-sm",
-      title: "Check all quiz notes for format errors and duplicate IDs",
+      title: "Check all sets for format errors and duplicate IDs",
     });
     validateControl.btn.addEventListener("click", () => {
       void (async () => {
@@ -158,7 +162,7 @@ export class HubView extends ItemView {
           if (result.status === "valid") {
             this.flashButtonFeedback(validateControl, {
               originalIcon: "shield-check",
-              originalText: "Validate quizzes",
+              originalText: "Validate sets",
               feedbackIcon: "check",
               feedbackText: "All valid",
               variant: "ok",
@@ -166,7 +170,7 @@ export class HubView extends ItemView {
           } else if (result.status === "issues") {
             this.flashButtonFeedback(validateControl, {
               originalIcon: "shield-check",
-              originalText: "Validate quizzes",
+              originalText: "Validate sets",
               feedbackIcon: "alert-triangle",
               feedbackText: `${result.issueCount} issue${result.issueCount === 1 ? "" : "s"}`,
               variant: "warn",
@@ -175,9 +179,9 @@ export class HubView extends ItemView {
           } else {
             this.flashButtonFeedback(validateControl, {
               originalIcon: "shield-check",
-              originalText: "Validate quizzes",
+              originalText: "Validate sets",
               feedbackIcon: "info",
-              feedbackText: "No quizzes",
+              feedbackText: "No sets",
               variant: "warn",
             });
           }
@@ -193,7 +197,7 @@ export class HubView extends ItemView {
       icon: "refresh-cw",
       text: "Refresh",
       cls: "mse-btn-sm",
-      title: "Rescan vault for new or updated quizzes, sessions, and reviews",
+      title: "Rescan vault for new or updated sets, sessions, and reviews",
     });
     refreshControl.btn.addEventListener("click", () => {
       void (async () => {
@@ -212,7 +216,7 @@ export class HubView extends ItemView {
         variant: "ok",
       });
       new Notice(
-        `Study hub refreshed — ${quizzes.length} quiz${quizzes.length === 1 ? "" : "zes"} found.`,
+        `Study hub refreshed — ${quizzes.length} set${quizzes.length === 1 ? "" : "s"} found.`,
       );
     }
 
@@ -432,17 +436,17 @@ export class HubView extends ItemView {
 
     const totalQuestions = quizzes.reduce((sum, q) => sum + (q.quiz?.questions.length ?? 0), 0);
     const leftTitle = quizzesHead.createDiv({ cls: "mse-hub-section-title-wrap" });
-    leftTitle.createEl("h2", { cls: "mse-hub-section-title", text: "Quizzes in vault" });
+    leftTitle.createEl("h2", { cls: "mse-hub-section-title", text: "Sets" });
     leftTitle.createSpan({
       cls: "mse-badge",
-      text: `${quizzes.length} quiz${quizzes.length === 1 ? "" : "zes"} · ${totalQuestions} questions`,
+      text: `${quizzes.length} set${quizzes.length === 1 ? "" : "s"} · ${totalQuestions} questions`,
     });
 
     const filterInput = quizzesHead.createEl("input", {
       attr: {
         type: "search",
         placeholder: "Filter by title, folder, or tag…",
-        "aria-label": "Filter quizzes",
+        "aria-label": "Filter sets",
       },
       cls: "mse-hub-search",
     });
@@ -526,7 +530,7 @@ export class HubView extends ItemView {
     const section = container.createDiv({ cls: "mse-hub-section" });
     const head = section.createDiv({ cls: "mse-hub-section-head" });
     const titleWrap = head.createDiv({ cls: "mse-hub-section-title-wrap" });
-    titleWrap.createEl("h2", { cls: "mse-hub-section-title", text: "In-progress exams" });
+    titleWrap.createEl("h2", { cls: "mse-hub-section-title", text: "In progress" });
     titleWrap.createSpan({ cls: "mse-badge mse-badge-warn", text: String(sessions.length) });
 
     const grid = section.createDiv({ cls: "mse-hub-cards" });
@@ -550,9 +554,19 @@ export class HubView extends ItemView {
       ].join(" · ");
       info.createDiv({ cls: "mse-muted", text: meta });
 
-      const btn = card.createEl("button", { text: "Resume", cls: "mod-cta mse-btn-sm" });
+      const actions = card.createDiv({ cls: "mse-btn-row" });
+      const btn = actions.createEl("button", { text: "Resume", cls: "mod-cta mse-btn-sm" });
       btn.addEventListener("click", () => {
         void this.plugin.openSessionFileInExamView(entry.file);
+      });
+
+      const abortBtn = actions.createEl("button", {
+        text: "✕",
+        cls: "mse-btn-sm mse-abort-btn",
+        attr: { title: "Abort without grading (deletes this session)", "aria-label": "Abort run" },
+      });
+      abortBtn.addEventListener("click", () => {
+        this.plugin.confirmAbortSession(entry.file, s.quizTitle);
       });
     }
   }
@@ -566,7 +580,7 @@ export class HubView extends ItemView {
     if (this.allQuizzes.length === 0) {
       const empty = this.quizListEl.createDiv({ cls: "mse-hub-empty" });
       empty.createEl("p", {
-        text: "No quiz notes (`exam: quiz`) found in this vault yet.",
+        text: "No sets (`exam: quiz` notes) found in this vault yet.",
       });
       empty.createEl("p", {
         cls: "mse-muted",
@@ -593,7 +607,7 @@ export class HubView extends ItemView {
     if (filtered.length === 0) {
       this.quizListEl.createDiv({
         cls: "mse-muted mse-hub-empty",
-        text: `No quizzes match "${this.filterQuery}".`,
+        text: `No sets match "${this.filterQuery}".`,
       });
       return;
     }
@@ -642,15 +656,21 @@ export class HubView extends ItemView {
           const openBtn = actions.createEl("button", {
             text: "Open",
             cls: "mse-btn-sm",
-            attr: { title: "Open quiz note" },
+            attr: { title: "Open set note" },
           });
           openBtn.addEventListener("click", () => {
             void this.app.workspace.getLeaf("tab").openFile(entry.file);
           });
 
+          const hasOpenRun = this.inProgressQuizIds.has(entry.quiz.quizId);
           const startBtn = actions.createEl("button", {
-            text: "Start exam",
+            text: hasOpenRun ? "Continue" : "Start",
             cls: "mod-cta mse-btn-sm",
+            attr: {
+              title: hasOpenRun
+                ? "Continue your unfinished run of this set"
+                : "Start a timed run of this set",
+            },
           });
           startBtn.addEventListener("click", () => {
             void this.plugin.startNewExamFromQuizFile(entry.file);

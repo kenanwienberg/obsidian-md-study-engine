@@ -183,6 +183,26 @@ export class ExamView extends ItemView {
     this.resetRenderComponent();
   }
 
+  isShowingSession(path: string): boolean {
+    return this.sessionPath === path;
+  }
+
+  /**
+   * Drop the loaded session without writing it back (used when the run is aborted
+   * and its file is about to be deleted). Waits for any write already in flight.
+   */
+  async discardWithoutSaving(): Promise<void> {
+    this.stopTimer();
+    if (this.autosaveTimerId !== null) {
+      window.clearTimeout(this.autosaveTimerId);
+      this.autosaveTimerId = null;
+    }
+    this.dirty = false;
+    this.session = null;
+    this.sessionFile = null;
+    await this.writeChain;
+  }
+
   private scheduleReviewRefresh(): void {
     if (this.reviewRefreshTimerId !== null) {
       window.clearTimeout(this.reviewRefreshTimerId);
@@ -452,6 +472,17 @@ export class ExamView extends ItemView {
     const controls = headerTop.createDiv({ cls: "mse-exam-header-controls" });
     this.timerEl = controls.createDiv({ cls: "mse-timer-pill" });
     this.saveStatusEl = controls.createSpan({ cls: "mse-save-status", text: "Saved" });
+
+    const abortBtn = controls.createEl("button", {
+      text: "✕",
+      cls: "mse-btn-sm mse-abort-btn",
+      attr: { title: "Abort without grading (deletes this session)", "aria-label": "Abort run" },
+    });
+    abortBtn.addEventListener("click", () => {
+      if (this.sessionFile) {
+        this.plugin.confirmAbortSession(this.sessionFile, session.quizTitle);
+      }
+    });
 
     const saveBtn = controls.createEl("button", {
       text: "Save",

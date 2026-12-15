@@ -308,7 +308,7 @@ function renderQuizCover(
     card.addClass("mse-cover-card-error");
 
     const topRow = card.createDiv({ cls: "mse-cover-top" });
-    topRow.createSpan({ cls: "mse-badge mse-badge-err", text: "Invalid Quiz" });
+    topRow.createSpan({ cls: "mse-badge mse-badge-err", text: "Invalid Set" });
     topRow.createSpan({
       cls: "mse-muted",
       text: `${errors.length} syntax error${errors.length === 1 ? "" : "s"}`,
@@ -472,7 +472,7 @@ function renderRawQuizBanner(
     ].join(" · ");
 
     const left = banner.createDiv({ cls: "mse-note-banner-info" });
-    left.createSpan({ cls: "mse-badge mse-badge-accent", text: "Quiz" });
+    left.createSpan({ cls: "mse-badge mse-badge-accent", text: "Set" });
     left.createSpan({ cls: "mse-note-banner-title", text: quiz.title });
     left.createSpan({ cls: "mse-muted", text: meta });
 
@@ -499,7 +499,7 @@ function renderRawQuizBanner(
   } else {
     banner.addClass("mse-note-banner-error");
     const left = banner.createDiv({ cls: "mse-note-banner-info" });
-    left.createSpan({ cls: "mse-badge mse-badge-err", text: "Invalid quiz" });
+    left.createSpan({ cls: "mse-badge mse-badge-err", text: "Invalid set" });
     left.createSpan({
       cls: "mse-note-banner-title",
       text: `${errors.length} syntax error${errors.length === 1 ? "" : "s"} found`,

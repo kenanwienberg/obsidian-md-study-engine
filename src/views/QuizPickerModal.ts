@@ -81,7 +81,7 @@ export class SessionPickerModal extends FuzzySuggestModal<SessionFileEntry> {
     super(app);
     this.items = items;
     this.onSelect = onSelect;
-    this.setPlaceholder("Choose an in-progress exam session to resume…");
+    this.setPlaceholder("Choose an in-progress run to resume…");
     this.emptyStateText = "No in-progress exam sessions found.";
   }
 

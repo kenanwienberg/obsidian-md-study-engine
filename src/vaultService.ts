@@ -566,6 +566,18 @@ export class VaultService {
     return { session, file };
   }
 
+  /**
+   * Abort an in-progress session: the file is moved to the trash (system trash,
+   * falling back to Obsidian's .trash) without grading. Submitted sessions are kept.
+   */
+  async trashInProgressSession(file: TFile): Promise<void> {
+    const { session } = await this.loadSessionFile(file);
+    if (!session || session.status !== "in_progress") {
+      throw new Error("Only in-progress sessions can be aborted.");
+    }
+    await this.app.vault.trash(file, true);
+  }
+
   /** Write the serialized Markdown session back to an existing vault file. */
   async saveSessionFile(file: TFile, session: Session): Promise<void> {
     const markdown = writeSession(session);
