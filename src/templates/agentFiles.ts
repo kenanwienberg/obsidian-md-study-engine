@@ -444,16 +444,17 @@ Sessions are generated and updated exclusively by the Obsidian plugin (**never e
   - \`## Overall\` (optional): optional \`- points: x / y\` + brief overall assessment.
   - \`## <answer_id>\` (exact ID from the session file, e.g. \`2026-12-16_1803_web-sec-01#002\`):
     - \`- points: <number>\` (**required** for \`free\` and answered \`card\`, between \`0\` and \`max_points\`; optional and ignored for \`mc\`).
-    - \`- error_types: slug-a, slug-b\` (optional; concise recurring mistake tags).
+    - \`- error_types: slug-a, slug-b\` (optional; reuse slugs from an existing \`error-types.md\` if present, or concise recurring mistake tags).
     - \`### Feedback\`: concise, actionable feedback in Markdown.
   - \`## Recommendations\` (recommended when errors occur): numbered list of concrete next study steps; optional trailing tags in backticks (\`\` \`csrf\` \`auth\` \`\`).
   - \`## Question Corrections\` (optional): \`- <question_id>: <note>\`.
+  - \`## Suggested Error Types\` (optional): \`- <slug>: <description>\` (suggestions for adding to \`error-types.md\` without modifying it unasked).
 
 ---
 
 ## 5. Backward Compatibility
 
-For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`).
+For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung|fehlertypen\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`, \`fehlertypen.md\`).
 `;
 
 export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for MD Study Engine (Obsidian)
@@ -461,7 +462,7 @@ export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for
 This folder provides the shared format contract (\`FORMAT.md\`) and workflow rules for the **MD Study Engine** Obsidian plugin.
 Plain Markdown files are the single source of truth — no database, no lock-in.
 
-> **Important Context Boundary:** Files in this shared \`md-study-engine/\` folder (\`FORMAT.md\`, \`AGENTS.md\`) are **tool & format instructions only**, never course content. Do **not** treat quizzes, sessions, or reviews belonging to other subjects or semesters as study material for the student's current course.
+> **Important Context Boundary:** Shared files in this \`md-study-engine/\` folder (\`FORMAT.md\`, \`AGENTS.md\`, and any optional shared \`error-types.md\` / mistake-log note) are **tool instructions and exam-habit references only**, never course content. Do **not** treat quizzes, sessions, or reviews from other subjects or semesters as study material for the student's current course. In central mode (if all subjects share this folder), only consult quizzes, sessions, or reviews whose folder, \`quiz_id\`, or \`tags\` match the current subject.
 
 ## Recommended Folder Architecture (Per-Module)
 Keep each subject's exams right inside that subject's own folder so subject-specific AI projects stay clean and isolated:
@@ -490,18 +491,18 @@ Keep each subject's exams right inside that subject's own folder so subject-spec
 6. Double-check every \`###\` subsection heading (\`Question\`, \`Options\`, \`Solution\`, \`Rubric\`, \`Explanation\`) and frontmatter field against \`FORMAT.md\`.
 
 ## Grading a Submitted Session
-1. Read the submitted \`sessions/<session_id>.md\` file and \`FORMAT.md\` (plus prior reviews and any mistake-log note for that subject to spot recurring weaknesses).
+1. Read the submitted \`sessions/<session_id>.md\` file and \`FORMAT.md\` (plus prior reviews and any existing mistake-log / \`error-types.md\` note — check the module folder first, then this shared folder).
 2. Grade every \`free\` answer and every answered \`card\` answer strictly against its \`### Reference Solution\` and \`### Grading Rubric\`.
 3. MC answers are already auto-graded by the plugin; you may still add brief explanations and note recurring mistake patterns for wrong MC answers.
-4. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`hgb\` \`kaufmann\` \`\`).
+4. If an \`error-types.md\` catalog exists, reuse its slugs under \`- error_types:\` and propose any new ones under \`## Suggested Error Types\` (do not modify \`error-types.md\` without asking); otherwise document recurring weaknesses freely. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`hgb\` \`kaufmann\` \`\`).
 5. Write the review to the matching \`reviews/<session_id>.md\` file (exact same filename as the session).
 
 ## Tracking Recurring Mistakes (Recommended Agent Memory)
-To help the student systematically eliminate repeat exam mistakes over time, you are encouraged to maintain a lightweight mistake-log / error-types note (e.g. \`error-types.md\` or \`weaknesses.md\`):
-- **Per module folder** (recommended for subject-specific pitfalls such as legal subsumption steps, accounting rules, or protocol mechanisms), **or**
-- **Centrally** in this \`md-study-engine/\` folder (for cross-subject exam habits such as missing justifications, omitted citations, or misread prompts).
+To help the student systematically eliminate repeat exam mistakes over time, you are encouraged to use a lightweight mistake-log / error-types note (e.g. \`error-types.md\` or \`weaknesses.md\`):
+- **Check first:** If a mistake-log / \`error-types.md\` note already exists (**module folder first, then this shared \`md-study-engine/\` folder**), use it directly without asking again.
+- **If none exists yet:** Ask the student once whether they prefer one **per module folder** (for subject-specific pitfalls such as legal subsumption steps or accounting rules) or **centrally** in this folder (for cross-subject exam habits such as missing justifications or omitted citations).
 
-Ask the student which scope they prefer before creating one, update it after grading sessions, and consult it whenever generating targeted follow-up drills.
+Consult it when grading sessions and when generating targeted follow-up drills.
 
 ## Generating Targeted Follow-Up Practice
 1. Read recent \`reviews/\`, \`sessions/\`, and any mistake-log note for the **current subject** along with \`FORMAT.md\`.
