@@ -40,7 +40,7 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     this.addSettingTab(new MdStudyEngineSettingTab(this.app, this));
 
-    this.addRibbonIcon("graduation-cap", "MD Study Engine: Open study hub", () => {
+    this.addRibbonIcon("graduation-cap", "Mockdown Exams: Open study hub", () => {
       void this.openHubView();
     });
 

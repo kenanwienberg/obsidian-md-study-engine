@@ -316,12 +316,12 @@ export const STARTER_DEMO_QUIZ_MD = `---
 exam: quiz
 format: 1
 quiz_id: md-study-engine-starter
-title: MD Study Engine – Quick Start Demo
+title: Mockdown Exams – Quick Start Demo
 tags: [demo, onboarding]
 time_min: 5
 ---
 
-# MD Study Engine – Quick Start Demo
+# Mockdown Exams – Quick Start Demo
 
 ## md-study-engine-starter-001 – Division of Labor
 - type: mc
@@ -329,7 +329,7 @@ time_min: 5
 - reference: AGENTS.md
 
 ### Question
-In an **agent-first** MD Study Engine workflow, which tasks are handled directly by the Obsidian plugin? *(Multiple answers correct.)*
+In an **agent-first** Mockdown Exams workflow, which tasks are handled directly by the Obsidian plugin? *(Multiple answers correct.)*
 
 ### Options
 - [x] Rendering mock exams distraction-free without spoiling solutions
@@ -367,9 +367,9 @@ Explain in **your own words** how \`type: card\` questions work in Exam Mode.
 Instead of passive flipping, \`type: card\` prompts you to type an explanation in your own words while the solution stays hidden; after submission, your AI agent can grade your phrasing against the reference solution.
 `;
 
-export const FORMAT_MD_CONTENT = `# MD Study Engine – File Format Specification
+export const FORMAT_MD_CONTENT = `# Mockdown Exams – File Format Specification
 
-This document is the authoritative contract for **Obsidian**, **AI coding agents**, and the **MD Study Engine plugin**.
+This document is the authoritative contract for **Obsidian**, **AI coding agents**, and the **Mockdown Exams plugin**.
 All files use UTF-8 encoding with \`\\n\` (LF) line endings.
 
 **Write ownership:** You / your AI agent write into \`quizzes/\`, \`reviews/\`, and any study/weakness notes you choose to maintain. The Obsidian plugin only writes into \`sessions/\`.
@@ -496,12 +496,12 @@ Sessions are generated and updated exclusively by the Obsidian plugin (**never e
 
 ## 5. Backward Compatibility
 
-For existing vaults created with earlier versions, MD Study Engine transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung|fehlertypen\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`, \`fehlertypen.md\`).
+For existing vaults created with earlier versions, Mockdown Exams transparently reads legacy German frontmatter keys (\`lernapp: quiz|sitzung|bewertung|fehlertypen\`), section names (\`### Frage\`, \`### Lösung\`, \`### Bewertung\`, \`### Erklärung\`), and folder layouts (\`quizze/\`, \`sitzungen/\`, \`bewertungen/\`, \`fehlertypen.md\`).
 `;
 
-export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for MD Study Engine (Obsidian)
+export const OBSIDIAN_AGENTS_MD_CONTENT = `# AGENTS.md — AI Study Workflow for Mockdown Exams (Obsidian)
 
-This folder provides the shared format contract (\`FORMAT.md\`) and workflow rules for the **MD Study Engine** Obsidian plugin.
+This folder provides the shared format contract (\`FORMAT.md\`) and workflow rules for the **Mockdown Exams** Obsidian plugin.
 Plain Markdown files are the single source of truth — no database, no lock-in.
 
 > **Important Context Boundary:** Shared files in this \`md-study-engine/\` folder (\`FORMAT.md\`, \`AGENTS.md\`, and any optional shared \`error-types.md\` / mistake-log note) are **tool instructions and exam-habit references only**, never course content. Do **not** treat quizzes, sessions, or reviews from other subjects or semesters as study material for the student's current course. In central mode (if all subjects share this folder), only consult quizzes, sessions, or reviews whose folder, \`quiz_id\`, or \`tags\` match the current subject.

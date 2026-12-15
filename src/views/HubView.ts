@@ -42,7 +42,7 @@ export class HubView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "MD Study Engine";
+    return "Mockdown Exams";
   }
 
   getIcon(): string {
@@ -232,7 +232,7 @@ export class HubView extends ItemView {
       icon: "settings",
       text: "Settings",
       cls: "mse-btn-sm",
-      title: "Open MD Study Engine settings",
+      title: "Open Mockdown Exams settings",
     });
     settingsControl.btn.addEventListener("click", () => {
       this.plugin.openPluginSettings();
