@@ -284,7 +284,7 @@ export class HubView extends ItemView {
   async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
     const archivedResultIds = new Set(this.plugin.settings.archivedSessionIds);
-    const [quizzes, inProgress, recentSubmitted, archivedResults, history] = await Promise.all([
+    const [quizzes, inProgress, recentSubmitted, archivedResults, history, status] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
       this.plugin.vaultService.discoverRecentSubmittedSessions(
@@ -298,6 +298,7 @@ export class HubView extends ItemView {
           )
         : Promise.resolve([]),
       this.plugin.vaultService.collectGradedHistory(),
+      this.plugin.vaultService.getAgentFilesStatus(),
     ]);
     if (token !== this.renderToken) {
       return;
@@ -320,7 +321,6 @@ export class HubView extends ItemView {
     this.inProgressQuizIds = new Set(
       inProgress.flatMap((e) => (e.session ? [e.session.quizId] : [])),
     );
-    const status = this.plugin.vaultService.getAgentFilesStatus();
     const suggestedFolder = this.plugin.vaultService.detectSuggestedStudyFolder();
 
     this.contentEl.empty();
@@ -513,6 +513,7 @@ export class HubView extends ItemView {
       const missing = [
         status.hasFormatMd ? null : "FORMAT.md",
         status.hasAgentsMd ? null : "AGENTS.md",
+        status.validator === "missing" ? "validate.cjs" : null,
       ].filter((name): name is string => name !== null);
       summaryLeft.createSpan({
         cls: "mse-badge mse-badge-warn",
@@ -619,6 +620,20 @@ export class HubView extends ItemView {
         });
       }
     }
+
+    // A CLI is not a Markdown note. Copy its path instead of trying to open or run it.
+    const ready = status.validator === "ready";
+    const validatorChip = filesRow.createEl("button", {
+      cls: ready ? "mse-file-chip is-ready" : "mse-file-chip is-missing",
+      attr: { type: "button", title: `Copy path: ${status.validatorPath}` },
+    });
+    validatorChip.createSpan({ cls: "mse-file-chip-icon", text: ready ? "✓" : "○" });
+    validatorChip.createSpan({ text: ready ? "validate.cjs" : `validate.cjs (${status.validator})` });
+    validatorChip.addEventListener("click", () => {
+      void navigator.clipboard.writeText(status.validatorPath).then(() => {
+        new Notice("Validator path copied to clipboard.");
+      });
+    });
 
     // Optional starter quiz + initialize / copy prompt buttons
     const actionsRow = setupPanel.createDiv({ cls: "mse-setup-actions-row" });

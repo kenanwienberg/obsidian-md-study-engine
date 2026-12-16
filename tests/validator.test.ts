@@ -115,3 +115,54 @@ it("points creation, fixing and grading prompts to the configured validator", ()
     expect(prompt).toContain("--json");
   }
 });
+
+describe("validator updates on plugin load", () => {
+  function setup(content?: string, initialized = true) {
+    const files = new Map<string, string>();
+    const path = "Shared/validate.cjs";
+    if (content !== undefined) files.set(path, content);
+    const service = new VaultService({ vault: {
+      getAbstractFileByPath: (p: string) => initialized && p.endsWith(".md") ? {} : null,
+      create: (p: string, value: string) => files.set(p, value),
+      adapter: {
+        exists: (p: string) => files.has(p),
+        read: (p: string) => files.get(p),
+        process: (p: string, fn: (s: string) => string) => {
+          const value = fn(files.get(p)!);
+          files.set(p, value);
+          return value;
+        },
+      },
+    }} as never, () => "Shared", () => "module", "test");
+    return { service, content: () => files.get(path) };
+  }
+
+  it("leaves uninitialized vaults alone", async () => {
+    const vault = setup(undefined, false);
+    expect(await vault.service.syncValidator()).toBe(false);
+    expect(vault.content()).toBeUndefined();
+  });
+
+  it("installs a missing CLI once and reports readiness for unindexed files", async () => {
+    const vault = setup();
+    expect((await vault.service.getAgentFilesStatus()).validator).toBe("missing");
+    expect(await vault.service.syncValidator()).toBe(true);
+    expect(vault.content()).toBe("standalone CLI");
+    expect(await vault.service.syncValidator()).toBe(false);
+    expect((await vault.service.getAgentFilesStatus()).validator).toBe("ready");
+  });
+
+  const previous = "// Mockdown Exams validator sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\nabc";
+  it("upgrades an intact managed copy", async () => {
+    const vault = setup(previous);
+    expect(await vault.service.syncValidator()).toBe(true);
+    expect(vault.content()).toBe("standalone CLI");
+  });
+
+  it.each(["user code", previous + " edited"])("preserves custom file %#", async text => {
+    const vault = setup(text);
+    expect(await vault.service.syncValidator()).toBe(false);
+    expect(vault.content()).toBe(text);
+    expect((await vault.service.getAgentFilesStatus()).validator).toBe("different");
+  });
+});

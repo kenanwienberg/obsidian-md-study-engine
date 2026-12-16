@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { buildValidator } from "./scripts/build-validator.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -16,8 +17,10 @@ const prod = process.argv[2] === "production";
 async function emitValidator() {
   const { file, inputs } = await buildValidator();
   await mkdir("dist", { recursive: true });
-  await writeFile(file.path, file.contents);
-  return { contents: "export const validatorBundle = " + JSON.stringify(file.text),
+  const digest = createHash("sha256").update(file.contents).digest("hex");
+  const source = `// Mockdown Exams validator sha256:${digest}\n${file.text}`;
+  await writeFile(file.path, source);
+  return { contents: "export const validatorBundle = " + JSON.stringify(source),
     loader: "js", watchFiles: inputs.map(p => resolve(p)) };
 }
 

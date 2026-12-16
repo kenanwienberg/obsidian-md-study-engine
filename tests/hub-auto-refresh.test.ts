@@ -48,7 +48,7 @@ function makeHub(
       collectGradedHistory: async () => [],
       detectSuggestedStudyFolder: () => null,
       getStudyPaths: () => paths,
-      getAgentFilesStatus: () => ({ paths, hasFormatMd: true, hasAgentsMd: true, allReady: true }),
+      getAgentFilesStatus: () => ({ paths, hasFormatMd: true, hasAgentsMd: true, validator: "ready", validatorPath: "study/validate.cjs", allReady: true }),
       getCachedDocumentType: (f: { path: string }) => docTypes[f.path] ?? null,
       isKnownStudyPath: (p: string) => knownPaths.includes(p),
     },

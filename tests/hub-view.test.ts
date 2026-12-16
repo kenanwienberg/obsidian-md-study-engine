@@ -6,6 +6,7 @@ import { localIsoDate } from "../src/formats";
 import { compareDashboardModules, HubView } from "../src/views/HubView";
 
 type HubOpts = {
+  validator?: "ready" | "missing" | "different";
   hasFormatMd: boolean;
   hasAgentsMd: boolean;
   quizCount: number;
@@ -143,7 +144,9 @@ function makePlugin(opts: HubOpts) {
         paths,
         hasFormatMd: opts.hasFormatMd,
         hasAgentsMd: opts.hasAgentsMd,
-        allReady: opts.hasFormatMd && opts.hasAgentsMd,
+        validator: opts.validator ?? "ready",
+        validatorPath: "study/validate.cjs",
+        allReady: opts.hasFormatMd && opts.hasAgentsMd && opts.validator !== "missing",
       }),
     },
   };
@@ -211,6 +214,17 @@ describe("HubView header", () => {
     expect(guide.open).toBe(true);
     const badge = guide.querySelector("summary .mse-badge-warn");
     expect(badge?.textContent).toBe("AGENTS.md missing");
+  });
+
+  it("flags a missing CLI and distinguishes a modified copy from the bundled one", async () => {
+    const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 1 };
+    const missing = await renderHub({ ...base, validator: "missing" });
+    expect(missing.guide.querySelector("summary .mse-badge-warn")?.textContent).toBe("validate.cjs missing");
+    const custom = await renderHub({ ...base, validator: "different" });
+    expect(custom.guide.textContent).toContain("validate.cjs (different)");
+    const ready = await renderHub(base);
+    expect(ready.guide.querySelector('button[title="Copy path: study/validate.cjs"]')?.textContent)
+      .toContain("✓validate.cjs");
   });
 
   it("shows the guide for first-time setup with no sets, without a warning badge", async () => {

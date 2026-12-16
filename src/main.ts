@@ -145,6 +145,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       name: "Initialize agent files (FORMAT.md, AGENTS.md, validate.cjs)",
       callback: async () => {
         const result = await this.vaultService.initializeAgentFiles();
+        this.refreshOpenHubViews();
         if (result.created.length === 0) {
           new Notice("All study folders and agent files already exist.");
         } else {
@@ -178,6 +179,12 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       this.refreshAllMarkdownBanners();
+      void this.vaultService.syncValidator().then(changed => {
+        if (changed) this.refreshOpenHubViews();
+      }).catch((error: unknown) => {
+        console.error("Mockdown Exams: validator update failed", error);
+        new Notice("Could not update validate.cjs. Check the shared study folder.");
+      });
       if (!this.settings.hasOpenedHubOnFirstRun) {
         this.settings.hasOpenedHubOnFirstRun = true;
         void this.saveSettings();

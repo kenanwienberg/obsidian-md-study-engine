@@ -239,7 +239,10 @@ parts:
 ## Validate agent output
 
 Run **Initialize agent files** to add the standalone `validate.cjs` to your shared study folder.
-Existing files are preserved. To refresh an older validator, move it aside and initialize again.
+On plugin load, folders with both FORMAT.md and AGENTS.md automatically receive a missing validator.
+Unmodified plugin copies are updated using a SHA-256 checksum. Modified or unrelated copies are preserved.
+The Study Hub setup panel shows the validator status. Click it to copy its path. If it differs from
+the bundled version, move it aside and initialize again to install the bundled copy.
 The plugin never executes the CLI. Use a trusted copy with Node.js 18.3+ from your vault root.
 No npm install is needed in the vault.
 

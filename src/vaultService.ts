@@ -44,6 +44,17 @@ import {
   resolveStudyLayout,
 } from "./templates/agentFiles";
 
+// The first dev bundle shipped before builds included their own checksum.
+const ORIGINAL_VALIDATOR_SHA256 = "59ac966a01cec96c61c432d27e40517974bd084a94d0d5ddbe445108413ec8da";
+
+async function isManagedValidator(text: string): Promise<boolean> {
+  const header = /^\/\/ Mockdown Exams validator sha256:([a-f0-9]{64})\n/.exec(text);
+  const body = header ? text.slice(header[0].length) : text;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return hex === (header?.[1] ?? ORIGINAL_VALIDATOR_SHA256);
+}
+
 export interface QuizFileEntry {
   readonly file: TFile;
   readonly folder: string;
@@ -192,21 +203,47 @@ export class VaultService {
     return detectExistingStudyFolder(folderPaths, this.getStudyFolder(), filePaths);
   }
 
-  /** Check which core agent files already exist in the current shared study folder. */
-  getAgentFilesStatus(): {
-    paths: StudyPaths;
-    hasFormatMd: boolean;
-    hasAgentsMd: boolean;
-    allReady: boolean;
-  } {
+  /** Only upgrade existing agent setups. A clean vault still needs explicit initialization. */
+  async syncValidator(): Promise<boolean> {
+    const paths = this.getStudyPaths();
+    if (!validatorBundle || !this.vaultPathExists(paths.formatFile) || !this.vaultPathExists(paths.agentsFile)) {
+      return false;
+    }
+    const path = joinVaultPath(paths.studyFolder, "validate.cjs");
+    const vault = this.app.vault;
+    if (!(await vault.adapter.exists(path))) {
+      await vault.create(path, validatorBundle);
+      return true;
+    }
+    const current = await vault.adapter.read(path);
+    if (current === validatorBundle || !(await isManagedValidator(current))) return false;
+
+    // Compare again under the vault write lock in case an editor changed the file.
+    const replace = (text: string) => text === current ? validatorBundle : text;
+    const file = vault.getAbstractFileByPath(path);
+    const result = file instanceof TFile
+      ? await vault.process(file, replace)
+      : await vault.adapter.process(path, replace);
+    return result === validatorBundle;
+  }
+
+  async getAgentFilesStatus() {
     const paths = this.getStudyPaths();
     const hasFormatMd = this.vaultPathExists(paths.formatFile);
     const hasAgentsMd = this.vaultPathExists(paths.agentsFile);
+    const validatorPath = joinVaultPath(paths.studyFolder, "validate.cjs");
+    const adapter = this.app.vault.adapter;
+    let validator: "missing" | "ready" | "different" | "unreadable" = "missing";
+    try {
+      if (await adapter.exists(validatorPath)) {
+        validator = await adapter.read(validatorPath) === validatorBundle ? "ready" : "different";
+      }
+    } catch {
+      validator = "unreadable";
+    }
     return {
-      paths,
-      hasFormatMd,
-      hasAgentsMd,
-      allReady: hasFormatMd && hasAgentsMd,
+      paths, hasFormatMd, hasAgentsMd, validatorPath, validator,
+      allReady: hasFormatMd && hasAgentsMd && validator !== "missing",
     };
   }
 
