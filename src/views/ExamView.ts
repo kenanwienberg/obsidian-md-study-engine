@@ -39,6 +39,7 @@ import { collectMistakeAnkiItems, weakQuestionIdsOfSession } from "../anki/ankiM
 import { ConfirmSubmitModal } from "./ConfirmSubmitModal";
 import { ExamClock } from "./examClock";
 import { showUnsavedAnswersNotice } from "./unsavedAnswersNotice";
+import { attachAnswerPreview } from "./answerPreview";
 
 export const VIEW_TYPE_EXAM = "md-study-engine-exam-view";
 
@@ -828,6 +829,13 @@ export class ExamView extends ItemView {
           answer.answerText = val.trim() === "" ? null : val;
           this.updateProgressUI();
           this.scheduleAutosave();
+        });
+        attachAnswerPreview({
+          app: this.app,
+          parent: renderComp,
+          textarea,
+          container: card,
+          sourcePath,
         });
       }
 
@@ -1620,7 +1628,9 @@ export class ExamView extends ItemView {
         card.createEl("h4", { cls: "mse-sublabel", text: "Your answer" });
         const answerBox = card.createDiv({ cls: "mse-answer-box" });
         if (answer.answerText && answer.answerText.trim() !== "") {
-          answerBox.setText(answer.answerText);
+          // Rendered like the rest of the results, so LaTeX and lists in the answer show properly.
+          answerBox.addClass("mse-md-body", "markdown-rendered");
+          await MarkdownRenderer.render(this.app, answer.answerText, answerBox, sourcePath, renderComp);
         } else {
           answerBox.addClass("mse-muted");
           answerBox.setText("(no answer)");

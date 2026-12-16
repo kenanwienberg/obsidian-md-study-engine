@@ -17,11 +17,13 @@ Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Cod
 **Exams**
 - **Distraction-free exam view:** questions rendered natively by Obsidian (LaTeX, Mermaid, code, tables, callouts, `[[links]]`), floating translucent exam header with countdown and overtime, circular question navigator, `Cmd/Ctrl+S` and `1–9` shortcuts, autosave into a session note.
 - **Three question types:** multiple choice (single or multi-select, shuffled, with an "unsure" toggle), free text with points and a rubric, and flashcards answered in your own words.
+- **Math in answers:** write proofs and calculations with LaTeX (`$…$`, `$$…$$`). A live preview appears below the answer field, and the results view renders your answer the same way.
 - **Spoiler-free cover:** quiz notes and running sessions open behind a start screen, so answer keys stay hidden until you choose to edit the raw Markdown.
 
 **Grading**
 - **Instant multiple choice results** with a clear diff of what you picked and what was correct.
 - **Free text graded by your agent:** one click copies a grading prompt; your agent writes a review note and the results view picks it up live (points, feedback, error types, next steps).
+- **Grade everything at once:** the Study Hub shows how many submitted exams still wait for grading and copies one prompt that grades all of them.
 
 **Practice**
 - **Student dashboard:** the Study Hub shows one card per subject with a color-coded SVG readiness ring, an exam countdown, quick practice actions (**Mixed exam**, **Repeat mistakes**, **Not practiced**), an expandable **Sets** list, and a `⋯` menu for exam dates, Anki push, and archiving. Subjects with an upcoming exam come first, soonest first. See [Exam dates and readiness](#exam-dates-and-readiness).

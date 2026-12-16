@@ -1913,6 +1913,32 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     box-shadow var(--mse-dur-fast) var(--mse-ease);
 }
 
+/* Live preview under an answer that contains LaTeX ($…$). */
+.mse-answer-preview {
+  margin-top: var(--mse-space-2);
+  padding: 10px 14px;
+  border-radius: var(--mse-radius-md);
+  border: 1px dashed var(--mse-hairline);
+  background-color: var(--mse-surface-elevated);
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.mse-answer-preview-body > :first-child,
+.mse-answer-box.markdown-rendered > :first-child {
+  margin-top: 0;
+}
+
+.mse-answer-preview-body > :last-child,
+.mse-answer-box.markdown-rendered > :last-child {
+  margin-bottom: 0;
+}
+
+.mse-answer-box.markdown-rendered {
+  white-space: normal;
+  overflow-x: auto;
+}
+
 .mse-answer-textarea:focus {
   outline: none;
   border-color: var(--mse-accent);
