@@ -2,7 +2,9 @@
 
 **[Install from the Obsidian Community Directory →](https://community.obsidian.md/plugins/md-study-engine)**
 
-Turn your lecture notes into realistic mock exams for the last weeks before a test. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as plain Markdown and grades your free-text answers. Obsidian gives you a Student Dashboard with readiness rings and exam countdowns, a distraction-free exam view with a timer and spoiler protection, and optional two-way AnkiConnect sync. No accounts, no API keys, no external servers: just Markdown files in your vault.
+Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as Markdown and grades your free-text answers. Track exam dates and readiness in the Study Hub, take timed exams and practice the questions you missed.
+
+**Want to study with Anki?** Sending flashcards directly to Anki and pulling review stats into Obsidian require **Anki Desktop running with the [AnkiConnect add-on](https://ankiweb.net/shared/info/2055492159) installed**. [Set up AnkiConnect](#set-up-ankiconnect). Mock exams and grading work without Anki.
 
 *Formerly MD Study Engine. The plugin ID and the `md-study-engine` folder in your vault stay the same.*
 
@@ -34,9 +36,11 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Study Hub and onboarding:** creates `FORMAT.md` and `AGENTS.md` (the contract your agent follows) plus a standalone validator and an optional demo set, and offers ready-to-copy prompts.
 - **Installable agent skill:** ships [`.agents/skills/mockdown-exams/SKILL.md`](.agents/skills/mockdown-exams/SKILL.md) so compatible agents (Claude Code, Codex, Cursor, …) can load the full authoring, grading and drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
 - **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
-- **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
-- **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, a whole subject (**Push all sets to Anki** in the subject card's `⋯` menu), or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
-- **Pull Anki stats (desktop):** reads review history back from Anki (lapses, Again/Hard rate, intervals) and writes `<subject>/anki-stats.md` with weakest topics and struggling questions, readable by you and your agent. The mixer's **Struggled in Anki** focus option uses it, also when Anki is closed or on mobile.
+
+**Anki integration (optional)**
+- **Send flashcards** with [AnkiConnect](#set-up-ankiconnect). Push one set, a whole subject or just the questions you missed. Later pushes update the same cards and preserve their review history.
+- **Pull Anki stats** to save weak topics and difficult cards in `<subject>/anki-stats.md`. The exam mixer's **Struggled in Anki** filter uses this local report even after you close Anki.
+- **Export a file manually** by asking your agent to create an Anki import file. This option works without AnkiConnect.
 
 <details>
 <summary>More screenshots</summary>
@@ -117,6 +121,15 @@ Each question is a `##` heading with its ID, a few properties and `###` sections
 1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/kenanwienberg/obsidian-md-study-engine/releases/latest).
 2. Copy them into `<your-vault>/.obsidian/plugins/md-study-engine/`.
 3. Reload Obsidian and enable **Mockdown Exams**.
+
+### Set up AnkiConnect
+
+Direct integration is optional and disabled by default. It requires the desktop versions of Obsidian and Anki on the same computer for the default setup.
+
+1. In [Anki Desktop](https://apps.ankiweb.net/), open **Tools → Add-ons → Get Add-ons**. Enter the [AnkiConnect code](https://ankiweb.net/shared/info/2055492159) `2055492159` and install the add-on.
+2. Restart Anki and leave it running whenever you send cards or pull stats.
+3. In Obsidian, open **Settings → Mockdown Exams → AnkiConnect**, enable **Send questions to Anki** and click **Test connection**. The default address is `http://127.0.0.1:8765`.
+4. Choose **Push mistakes to Anki** in an exam result. After reviewing the cards in Anki, click **Pull Anki stats** in the Study Hub. Select **Struggled in Anki** in the exam mixer to practice the difficult questions again.
 
 ---
 
