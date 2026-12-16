@@ -18,6 +18,8 @@ Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Cod
 - **Distraction-free exam view:** questions rendered natively by Obsidian (LaTeX, Mermaid, code, tables, callouts, `[[links]]`), floating translucent exam header with countdown and overtime, circular question navigator, `Cmd/Ctrl+S` and `1–9` shortcuts, autosave into a session note.
 - **Three question types:** multiple choice (single or multi-select, shuffled, with an "unsure" toggle), free text with points and a rubric, and flashcards answered in your own words.
 - **Math in answers:** write proofs and calculations with LaTeX (`$…$`, `$$…$$`). A live preview appears below the answer field, and the results view renders your answer the same way.
+- **Write by hand:** print a running exam as a worksheet PDF with answer boxes, write on paper or a tablet, and save the filled-in PDF next to the session. Your agent grades the handwriting.
+- **Works on phones:** a compact exam view with a slim header; abort and Save sit in the view's `⋯` menu.
 - **Spoiler-free cover:** quiz notes and running sessions open behind a start screen, so answer keys stay hidden until you choose to edit the raw Markdown.
 
 **Grading**
@@ -211,6 +213,8 @@ After **Submit**, multiple choice is graded instantly. Click **Copy grading prom
 
 ### 5. Results and review
 The results view shows your score, the agent's feedback per question and recommended next steps. Use **Repeat mistakes** or **Not practiced yet** in the mixer for the next round.
+
+**Write by hand.** While an exam runs, **Create worksheet PDF** writes a worksheet note (questions, MC tick boxes, large answer boxes, one page per free-text question) and opens Obsidian's *Export to PDF*. Fill it in on paper or a tablet, then save the filled-in PDF in the session's folder with a file name that starts with the session ID. On submit, every free-text and flashcard answer you did not type links to that PDF, and the grading prompt tells your agent to read only the PDF and skip the MC pages.
 
 Free-text answers always need a grade, even when blank. Cards only need one when answered.
 A blank exam card earns zero. A blank practice card is skipped and excluded from the maximum.
