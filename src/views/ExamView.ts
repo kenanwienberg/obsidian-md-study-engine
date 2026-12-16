@@ -2,7 +2,9 @@ import {
   Component,
   ItemView,
   MarkdownRenderer,
+  type Menu,
   Notice,
+  Platform,
   setIcon,
   TFile,
   type ViewStateResult,
@@ -132,6 +134,7 @@ export class ExamView extends ItemView {
   private timerEl: HTMLElement | null = null;
   private overtimeBannerEl: HTMLElement | null = null;
   private progressCounterEl: HTMLElement | null = null;
+  private examHeaderEl: HTMLElement | null = null;
   private progressFillEl: HTMLElement | null = null;
   private saveStatusEl: HTMLElement | null = null;
 
@@ -165,6 +168,35 @@ export class ExamView extends ItemView {
 
   getIcon(): string {
     return "graduation-cap";
+  }
+
+  /**
+   * On phones the header hides the abort (✕) and Save buttons to save space and avoid mistaps,
+   * so both live in the view's "⋯" menu there. Desktop and tablets keep the inline buttons.
+   */
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    const session = this.session;
+    const file = this.sessionFile;
+    if (!isPhoneLayout(this.contentEl) || !session || !file || session.status === "submitted") {
+      return;
+    }
+    menu.addItem((item) =>
+      item
+        .setTitle("Save answers now")
+        .setIcon("save")
+        .onClick(() => {
+          void this.flushSave("manual");
+        }),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("Abort exam (deletes this session)")
+        .setIcon("x")
+        .onClick(() => {
+          this.plugin.confirmAbortSession(file, session.quizTitle);
+        }),
+    );
   }
 
   getState(): ExamViewState {
@@ -589,9 +621,12 @@ export class ExamView extends ItemView {
     this.mcOptionInputs = new Map();
 
     const root = this.contentEl.createDiv({ cls: "mse-exam-root" });
+    // Phones get a compact exam layout (styles.css, "Phone exam layout"); desktop and tablets are unchanged.
+    root.toggleClass("mse-is-phone", isPhoneLayout(this.contentEl));
 
     // Sticky responsive top header (no side-panel overlap on narrow panes or mobile)
     const header = root.createDiv({ cls: "mse-exam-header" });
+    this.examHeaderEl = header;
     const headerTop = header.createDiv({ cls: "mse-exam-header-top" });
 
     const titleWrap = headerTop.createDiv({ cls: "mse-exam-header-title-wrap" });
@@ -619,7 +654,7 @@ export class ExamView extends ItemView {
 
     const saveBtn = controls.createEl("button", {
       text: "Save",
-      cls: "mse-btn-sm mse-btn-ghost",
+      cls: "mse-btn-sm mse-btn-ghost mse-save-btn",
       attr: { type: "button", title: "Save now (Cmd/Ctrl+S)" },
     });
     saveBtn.addEventListener("click", () => {
@@ -714,8 +749,9 @@ export class ExamView extends ItemView {
       }
 
       const rightMeta = cardHeader.createDiv({ cls: "mse-question-meta-right mse-muted" });
-      rightMeta.createSpan({ text: `${formatNumber(answer.maxPoints)} pts · ` });
-      rightMeta.createEl("code", { text: answer.questionId });
+      rightMeta.createSpan({ text: `${formatNumber(answer.maxPoints)} pts` });
+      rightMeta.createSpan({ cls: "mse-question-id-sep", text: " · " });
+      rightMeta.createEl("code", { cls: "mse-question-id", text: answer.questionId });
 
       // Question Markdown body (rendered natively via Obsidian's MarkdownRenderer)
       const promptEl = card.createDiv({ cls: "mse-md-body markdown-rendered" });
@@ -1103,6 +1139,11 @@ export class ExamView extends ItemView {
     if (this.saveStatusEl) {
       this.saveStatusEl.setText(text);
     }
+    // On phones the Save button is only shown when autosave could not write the note.
+    this.examHeaderEl?.toggleClass(
+      "has-save-problem",
+      text === "Save failed" || text.startsWith("Not saved"),
+    );
   }
 
   private openConfirmSubmit(): void {
@@ -1704,4 +1745,9 @@ export class ExamView extends ItemView {
       }
     }
   }
+}
+
+/** Phone layout: Obsidian mobile on a phone, or desktop with app.emulateMobile(true) in a narrow window. */
+function isPhoneLayout(el: HTMLElement): boolean {
+  return Platform.isPhone || el.ownerDocument.body.classList.contains("is-phone");
 }

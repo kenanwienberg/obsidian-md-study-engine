@@ -154,6 +154,7 @@ export class ItemView {
   }
   /** The real one unregisters the event on unload; views under test are never unloaded. */
   registerEvent(_ref: unknown): void {}
+  onPaneMenu(_menu: unknown, _source: string): void {}
 }
 
 /** No-op icon renderer; records the icon name for assertions. */
@@ -167,6 +168,7 @@ export interface MockMenuItem {
   onClickCallback?: () => void;
   setTitle(title: string): this;
   setIcon(icon: string): this;
+  setWarning(isWarning: boolean): this;
   onClick(cb: () => void): this;
 }
 
@@ -188,6 +190,9 @@ export class Menu {
       },
       setIcon(icon: string) {
         this.icon = icon;
+        return this;
+      },
+      setWarning() {
         return this;
       },
       onClick(fn: () => void) {
@@ -216,7 +221,7 @@ export class Menu {
 }
 
 /** Desktop by default; tests may flip these flags. */
-export const Platform = { isDesktopApp: true, isMobile: false };
+export const Platform = { isDesktopApp: true, isMobile: false, isPhone: false };
 
 type RequestUrlParam = { url: string; method?: string; body?: string; throw?: boolean };
 type RequestUrlResponse = { status: number; text: string; json: unknown };
