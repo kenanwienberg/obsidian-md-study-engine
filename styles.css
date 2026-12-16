@@ -1964,3 +1964,190 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
 .mse-exam-date-modal .mse-exam-date-clear {
   margin-right: auto;
 }
+
+/* Dashboard focus banner: the one "next best action" plus 7-day activity and Anki freshness */
+.mse-focus-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2, 8px) var(--size-4-3, 12px);
+  margin-bottom: var(--size-4-3, 12px);
+  padding: var(--size-4-3, 12px);
+  border: 1px solid rgba(var(--color-accent-rgb, 124, 58, 237), 0.35);
+  border-left: 3px solid var(--interactive-accent);
+  border-radius: var(--radius-m);
+  background-color: rgba(var(--color-accent-rgb, 124, 58, 237), 0.07);
+}
+
+.mse-focus-banner.is-attention {
+  border-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.5);
+  border-left-color: var(--color-orange);
+  background-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.08);
+}
+
+.mse-focus-banner.is-on-track {
+  border-color: rgba(var(--color-green-rgb, 34, 197, 94), 0.45);
+  border-left-color: var(--color-green);
+  background-color: rgba(var(--color-green-rgb, 34, 197, 94), 0.08);
+}
+
+.mse-focus-main {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mse-focus-label {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold, 600);
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.mse-focus-title {
+  font-weight: var(--font-semibold, 600);
+  color: var(--text-normal);
+  overflow-wrap: anywhere;
+}
+
+.mse-focus-reason {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.mse-focus-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--size-4-2, 8px);
+}
+
+.mse-activity-strip {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: var(--size-2-2, 4px) var(--size-4-3, 12px);
+  padding-top: var(--size-4-2, 8px);
+  border-top: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.mse-activity-item.is-stale {
+  color: var(--text-warning, var(--color-orange));
+}
+
+.mse-activity-item.is-idle {
+  color: var(--text-faint);
+}
+
+/* Weak topics per module: clickable tag pills that open the mixer filtered to the tag */
+.mse-weak-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-2-2, 4px);
+  min-width: 0;
+}
+
+.mse-weak-tags-label {
+  margin-right: var(--size-2-2, 4px);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.mse-weak-tag {
+  height: auto;
+  padding: 1px var(--size-4-2, 8px);
+  border: 1px solid rgba(var(--color-red-rgb, 239, 68, 68), 0.4);
+  border-radius: var(--radius-l, 10px);
+  background-color: rgba(var(--color-red-rgb, 239, 68, 68), 0.08);
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-normal);
+  cursor: var(--cursor, pointer);
+}
+
+.mse-weak-tag:hover {
+  border-color: var(--color-red);
+  background-color: rgba(var(--color-red-rgb, 239, 68, 68), 0.16);
+}
+
+.mse-weak-tag-count {
+  margin-left: var(--size-2-2, 4px);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Course-part coverage inside a module card */
+.mse-dash-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-3, 6px);
+}
+
+.mse-part-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--size-4-2, 8px);
+  font-size: var(--font-ui-smaller);
+}
+
+.mse-part-name {
+  overflow: hidden;
+  color: var(--text-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mse-part-stats {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mse-part-bar {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: none;
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--background-modifier-border);
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.mse-part-bar::-webkit-progress-bar {
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--background-modifier-border);
+}
+
+.mse-part-bar::-webkit-progress-value {
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--interactive-accent);
+}
+
+.mse-part-bar::-moz-progress-bar {
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--interactive-accent);
+}
+
+.mse-part-row.mse-part-empty .mse-part-name,
+.mse-part-row.mse-part-empty .mse-part-stats {
+  color: var(--text-warning, var(--color-orange));
+}
+
+.mse-part-row.mse-part-empty .mse-part-bar {
+  background-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.25);
+}
+
+.mse-part-row.mse-part-empty .mse-part-bar::-webkit-progress-bar {
+  background-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.25);
+}

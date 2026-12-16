@@ -1,17 +1,20 @@
 /**
  * Vault readers for the Study Hub dashboard: exam dates (`exam_date` frontmatter on notes inside a
- * subject folder) and the Anki report (`anki-stats.md`). Both only read Obsidian's metadata cache,
- * never file contents, so rendering the hub stays cheap.
+ * subject folder), course parts (`parts` on the exam note, or content subfolders) and the Anki
+ * report (`anki-stats.md`). They only read Obsidian's metadata cache and folder tree, never file
+ * contents, so rendering the hub stays cheap.
  */
 
-import type { CachedMetadata, TFile } from "obsidian";
+import type { CachedMetadata, TAbstractFile, TFile } from "obsidian";
 import { ANKI_STATS_KIND } from "../anki/ankiStats";
 import {
   type AnkiSnapshot,
   type ExamDateCandidate,
   normalizeSubjectFolder,
+  type PartDefinition,
   parseExamDate,
   parseExamTime,
+  parsePartDefinitions,
 } from "../formats";
 
 const ANKI_STATS_FILE = "anki-stats.md";
@@ -25,10 +28,16 @@ const SKIPPED_DIRS = new Set([
   "reviews",
   "bewertungen",
 ]);
+/** Child folders of a module that hold plugin output rather than course content. */
+const NON_CONTENT_DIRS = new Set([...SKIPPED_DIRS, "exports"]);
 
 /** The part of `App` these readers need (kept small so tests can pass plain objects). */
 export interface SubjectSignalSource {
-  readonly vault: { getMarkdownFiles(): TFile[] };
+  readonly vault: {
+    getMarkdownFiles(): TFile[];
+    /** Used for the folder tree when available; otherwise folders are inferred from notes. */
+    getAbstractFileByPath?(path: string): TAbstractFile | null;
+  };
   readonly metadataCache: {
     getFileCache(file: TFile): CachedMetadata | null;
     getCache(path: string): CachedMetadata | null;
@@ -138,6 +147,16 @@ export function ankiSnapshotFromFrontmatter(
   const unseen = toCount(fm["cards_unseen"]) ?? 0;
   const total = Math.max(toCount(fm["cards_total"]) ?? 0, strong + learning + struggling + unseen);
   if (total === 0) return null;
+  const rawIds = fm["struggling_ids"];
+  const strugglingIds = Array.isArray(rawIds)
+    ? [
+        ...new Set(
+          (rawIds as unknown[]).flatMap((id) =>
+            typeof id === "string" && id.trim() ? [id.trim()] : [],
+          ),
+        ),
+      ]
+    : null;
   const rawUpdated = fm["updated_at"];
   const updatedAt =
     rawUpdated instanceof Date
@@ -155,6 +174,7 @@ export function ankiSnapshotFromFrontmatter(
     unseen,
     updatedAt,
     ...(path === undefined ? {} : { path }),
+    ...(strugglingIds === null ? {} : { strugglingIds }),
   };
 }
 
@@ -181,4 +201,52 @@ export function readAnkiSnapshot(
     if (snapshot) return snapshot;
   }
   return null;
+}
+
+/** `parts` from an exam note's frontmatter (see `parsePartDefinitions`); `[]` when absent. */
+export function readExamNoteParts(app: SubjectSignalSource, notePath: string): PartDefinition[] {
+  const fm: Record<string, unknown> | undefined = app.metadataCache.getCache(notePath)?.frontmatter;
+  return parsePartDefinitions(fm?.["parts"]);
+}
+
+function isFolderLike(node: unknown): node is { name: string; children: unknown[] } {
+  return (
+    typeof node === "object" &&
+    node !== null &&
+    Array.isArray((node as { children?: unknown }).children) &&
+    typeof (node as { name?: unknown }).name === "string"
+  );
+}
+
+function isContentFolderName(name: string): boolean {
+  return name !== "" && !name.startsWith(".") && !NON_CONTENT_DIRS.has(name.toLowerCase());
+}
+
+/**
+ * Names of the direct child folders of a module that hold course content (plugin folders such as
+ * `quizzes/`, `sessions/`, `reviews/`, `exports/` and hidden folders are skipped), sorted.
+ * Uses the vault's folder tree when available, otherwise infers folders from note paths.
+ */
+export function collectSubjectContentSubfolders(
+  app: SubjectSignalSource,
+  folder: string,
+): string[] {
+  const base = normalizeSubjectFolder(folder);
+  const names = new Set<string>();
+  const node = app.vault.getAbstractFileByPath?.(base === "" ? "/" : base);
+  if (isFolderLike(node)) {
+    for (const child of node.children) {
+      if (isFolderLike(child) && isContentFolderName(child.name)) names.add(child.name);
+    }
+  } else {
+    for (const file of app.vault.getMarkdownFiles()) {
+      const path = normalizeSubjectFolder(file.path);
+      if (base !== "" && !path.startsWith(`${base}/`)) continue;
+      const segments = (base === "" ? path : path.slice(base.length + 1)).split("/");
+      if (segments.length < 2) continue;
+      const name = segments[0] ?? "";
+      if (isContentFolderName(name)) names.add(name);
+    }
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }

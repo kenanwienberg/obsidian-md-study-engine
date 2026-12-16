@@ -345,6 +345,21 @@ export default class MdStudyEnginePlugin extends Plugin {
     );
   }
 
+  /** Push every question of a subject's valid sets to Anki in one batch (one notice, one sync). */
+  async pushSubjectToAnki(subjectName: string, quizzes: readonly Quiz[]): Promise<void> {
+    const seen = new Set<string>();
+    const items: AnkiPushItem[] = [];
+    for (const quiz of quizzes) {
+      for (const question of quiz.questions) {
+        // A question shared by two sets becomes one card.
+        if (seen.has(question.questionId)) continue;
+        seen.add(question.questionId);
+        items.push({ quiz, question });
+      }
+    }
+    await this.pushItemsToAnki(items, `"${subjectName}"`);
+  }
+
   async pushItemsToAnki(items: AnkiPushItem[], label: string): Promise<void> {
     if (items.length === 0) {
       new Notice("Nothing to push to Anki.");

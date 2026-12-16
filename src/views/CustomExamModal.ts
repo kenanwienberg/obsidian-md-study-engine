@@ -13,6 +13,7 @@ import {
   formatCoverage,
   formatNumber,
   groupBySubject,
+  normalizeTag,
   summarizeQuestionPool,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
@@ -32,6 +33,10 @@ export interface CustomExamPreset {
   readonly subjectKey?: string;
   readonly onlyUnpracticed?: boolean;
   readonly onlyMistakes?: boolean;
+  /** Only questions struggling in Anki (ignored when no `anki-stats.md` lists any). */
+  readonly onlyAnkiStruggling?: boolean;
+  /** Topic tags to preselect, matched case-insensitively (a leading `#` is ignored). */
+  readonly tags?: readonly string[];
 }
 
 interface SubjectRowRefs {
@@ -126,6 +131,15 @@ export class CustomExamModal extends Modal {
     if (preset.subjectKey) this.subjectSelection.setSubject(preset.subjectKey, true);
     this.onlyUnpracticed = preset.onlyUnpracticed ?? false;
     this.onlyMistakes = preset.onlyMistakes ?? false;
+    // The Anki toggle is hidden without struggling IDs, so an invisible filter is never applied.
+    this.onlyAnkiStruggling = (preset.onlyAnkiStruggling ?? false) && ankiStrugglingIds.size > 0;
+    if (preset.tags && preset.tags.length > 0) {
+      // Weak-topic tags come normalized ("prokura"); select them in the sets' own spelling.
+      const wanted = new Set(preset.tags.map(normalizeTag).filter(Boolean));
+      for (const tag of collectAvailableTags(this.validEntries.map((v) => v.quiz))) {
+        if (wanted.has(normalizeTag(tag))) this.selectedTags.add(tag);
+      }
+    }
   }
 
   onOpen(): void {

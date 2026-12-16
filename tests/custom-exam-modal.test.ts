@@ -126,6 +126,32 @@ describe("CustomExamModal subject picker", () => {
     expect(badge()).toMatch(/^1 matching question/);
   });
 
+  it("preselects topic tags case-insensitively (weak-topic pills on the dashboard)", () => {
+    const { root, badge } = openModal(new Set(), new Set(), {
+      subjectKey: `folder:${NET}`,
+      tags: ["#NET-1-TAG", "unknown"],
+    });
+    const selected = Array.from(root.querySelectorAll(".mse-tag-pill.is-selected")).map(
+      (p) => p.textContent,
+    );
+    expect(selected).toEqual(["#net-1-tag"]);
+    expect(badge()).toMatch(/^2 matching questions/);
+  });
+
+  it("preselects 'Struggled in Anki' only when the report lists struggling questions", () => {
+    const preset = { subjectKey: `folder:${NET}`, onlyAnkiStruggling: true };
+    const { root, badge } = openModal(new Set(), new Set(), preset, new Set(["net-1-1"]));
+    const label = Array.from(root.querySelectorAll("label")).find(
+      (l) => l.textContent === "Struggled in Anki",
+    )!;
+    expect(label.querySelector("input")?.checked).toBe(true);
+    expect(badge()).toMatch(/^1 matching question/);
+
+    document.body.replaceChildren();
+    // Without struggling IDs the toggle is hidden, so the preset must not filter invisibly.
+    expect(openModal(new Set(), new Set(), preset).badge()).toMatch(/^3 matching questions/);
+  });
+
   it("opens with nothing selected", () => {
     const { subjectBoxes, quizBoxes, startBtn, badge } = openModal();
     expect(subjectBoxes()).toHaveLength(2);

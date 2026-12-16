@@ -15,6 +15,10 @@ type HubOpts = {
   ok?: string[];
   /** Latest graded attempt wrong. */
   weak?: string[];
+  /** Submission time of the history session(s) (default: 2026-12-01). */
+  submittedAt?: string;
+  /** How many identical history sessions to return (default 1). */
+  sessionCount?: number;
   /** Frontmatter per note path (exam_date notes, anki-stats.md reports). */
   frontmatter?: Record<string, Record<string, unknown>>;
   examDates?: Record<string, string>;
@@ -28,8 +32,10 @@ const resultCalls: unknown[] = [];
 
 const mixerCalls: unknown[] = [];
 
+const ankiCalls: unknown[] = [];
+
 /** One submitted session answering the given questions (MC answers with or without a result). */
-function historyFor(opts: Pick<HubOpts, "practiced" | "ok" | "weak">) {
+function historyFor(opts: Pick<HubOpts, "practiced" | "ok" | "weak" | "submittedAt" | "sessionCount">) {
   const answer = (questionId: string, result: "correct" | "incorrect" | null) => ({
     answerId: `s#${questionId}`,
     questionId,
@@ -46,18 +52,22 @@ function historyFor(opts: Pick<HubOpts, "practiced" | "ok" | "weak">) {
     ...(opts.weak ?? []).map((id) => answer(id, "incorrect")),
   ];
   if (answers.length === 0) return [];
-  return [
-    {
-      session: {
-        sessionId: "s",
-        status: "submitted",
-        startedAt: "2026-12-01T10:00:00",
-        submittedAt: "2026-12-01T11:00:00",
-        answers,
-      },
-      review: null,
+  const submittedAt = opts.submittedAt ?? "2026-12-01T11:00:00";
+  return Array.from({ length: opts.sessionCount ?? 1 }, (_, i) => ({
+    session: {
+      sessionId: `s${i}`,
+      status: "submitted",
+      startedAt: submittedAt,
+      submittedAt,
+      answers,
     },
-  ];
+    review: null,
+  }));
+}
+
+/** ISO timestamp `hours` before now. */
+function hoursAgo(hours: number): string {
+  return new Date(Date.now() - hours * 3_600_000).toISOString();
 }
 
 /** Local calendar date `days` from today as "YYYY-MM-DD". */
@@ -109,6 +119,12 @@ function makePlugin(opts: HubOpts) {
     saveSettings: async () => {},
     isAnkiConnectAvailable: () => opts.ankiAvailable ?? false,
     pushQuizToAnki: async () => {},
+    pushSubjectToAnki: async (name: string, quizzes: Array<{ title: string }>) => {
+      ankiCalls.push(["pushSubject", name, quizzes.map((q) => q.title)]);
+    },
+    pullAnkiStats: async () => {
+      ankiCalls.push(["pull"]);
+    },
     openCustomExamMixer: async (preset?: unknown) => {
       mixerCalls.push(preset);
     },
@@ -217,7 +233,7 @@ function setEntry(path: string, title: string, questionIds: string[], tags: stri
       timeMin: null,
       source: null,
       formatVersion: 1,
-      questions: questionIds.map((questionId) => ({ questionId, points: 1 })),
+      questions: questionIds.map((questionId) => ({ questionId, points: 1, tags: [] })),
     },
   };
 }
@@ -556,6 +572,281 @@ describe("HubView dashboard", () => {
     expect(titles).toEqual(["VWL 2"]);
     const archiveSummary = root.querySelector("details.mse-hub-archive summary")?.textContent;
     expect(archiveSummary).toBe("Archived (1)");
+  });
+});
+
+function taggedEntry(
+  path: string,
+  title: string,
+  questions: Array<[string, string[]]>,
+  quizTags: string[] = [],
+) {
+  const entry = setEntry(path, title, [], quizTags);
+  return {
+    ...entry,
+    quiz: {
+      ...entry.quiz,
+      questions: questions.map(([questionId, tags]) => ({ questionId, points: 1, tags })),
+    },
+  };
+}
+
+function ankiReport(updatedAt: string, extra: Record<string, unknown> = {}) {
+  return {
+    generated_by: "mockdown-exams",
+    kind: "anki-stats",
+    updated_at: updatedAt,
+    cards_total: 4,
+    cards_strong: 2,
+    cards_learning: 0,
+    cards_struggling: 2,
+    cards_unseen: 0,
+    ...extra,
+  };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe("HubView focus banner and activity strip", () => {
+  const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 0, entries: DASH_ENTRIES };
+  const banner = (root: HTMLElement) => root.querySelector<HTMLElement>(".mse-focus-banner");
+  const strip = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLElement>(".mse-activity-strip .mse-activity-item"));
+
+  it("highlights the urgent module above Subjects and opens the mixer with its preset", async () => {
+    mixerCalls.length = 0;
+    const { root } = await renderHub({
+      ...base,
+      weak: PHYSICS_IDS.slice(0, 6),
+      examDates: { Physics: isoInDays(5) },
+    });
+    const el = banner(root)!;
+    expect(el.classList.contains("is-attention")).toBe(true);
+    expect(root.querySelector(".mse-focus-banner + .mse-hub-section")).not.toBeNull();
+    expect(el.querySelector(".mse-focus-label")?.textContent).toBe("Focus today");
+    expect(el.querySelector(".mse-focus-title")?.textContent).toBe("Physics");
+    expect(el.querySelector(".mse-focus-reason")?.textContent).toBe(
+      "Exam in 5d · 20% ready · 6 weak questions",
+    );
+    const cta = el.querySelector<HTMLButtonElement>(".mse-focus-actions button")!;
+    expect(cta.textContent).toBe("Repeat mistakes (6)");
+    cta.click();
+    expect(mixerCalls).toEqual([{ subjectKey: "folder:Physics", onlyMistakes: true }]);
+  });
+
+  it("recommends practicing new questions for a calm module, without the attention style", async () => {
+    mixerCalls.length = 0;
+    const { root } = await renderHub({ ...base, entries: SUBJECT_ENTRIES, practiced: ["a1"] });
+    const el = banner(root)!;
+    expect(el.classList.contains("is-attention")).toBe(false);
+    const cta = el.querySelector<HTMLButtonElement>(".mse-focus-actions button")!;
+    expect(cta.textContent).toBe("Practice new questions");
+    cta.click();
+    expect(mixerCalls).toEqual([{ subjectKey: "folder:Fall 2026/Databases", onlyUnpracticed: true }]);
+  });
+
+  it("says 'On track' without a button when every module is green", async () => {
+    const { root } = await renderHub({
+      ...base,
+      entries: SUBJECT_ENTRIES,
+      ok: ["a1", "a2", "a3", "d1", "d2", "d3"],
+    });
+    const el = banner(root)!;
+    expect(el.classList.contains("is-on-track")).toBe(true);
+    expect(el.querySelector(".mse-focus-label")?.textContent).toBe("On track");
+    expect(el.querySelector(".mse-focus-title")?.textContent).toBe("All 2 modules are on track");
+    expect(el.querySelector(".mse-focus-actions")).toBeNull();
+  });
+
+  it("counts sessions and answered questions of the last 7 days", async () => {
+    const recent = await renderHub({
+      ...base,
+      ok: ["a1", "a2"],
+      submittedAt: hoursAgo(24),
+      sessionCount: 2,
+    });
+    expect(strip(recent.root).map((i) => i.textContent)).toEqual(["Last 7d: 2 sessions · 4 questions"]);
+
+    const old = await renderHub({ ...base, ok: ["a1"], submittedAt: hoursAgo(20 * 24) });
+    const idle = strip(old.root)[0]!;
+    expect(idle.textContent).toBe("Last 7d: no sessions (last 20d ago)");
+    expect(idle.classList.contains("is-idle")).toBe(true);
+
+    const none = await renderHub(base);
+    expect(strip(none.root)[0]?.textContent).toBe("Last 7d: no sessions yet");
+  });
+
+  it("shows Anki freshness, flags stale reports, and offers Pull when AnkiConnect is on", async () => {
+    ankiCalls.length = 0;
+    const fresh = await renderHub({
+      ...base,
+      ankiAvailable: true,
+      frontmatter: { "Fall 2026/Algorithms/anki-stats.md": ankiReport(hoursAgo(2)) },
+    });
+    const freshItem = strip(fresh.root)[1]!;
+    expect(freshItem.textContent).toBe("Anki stats: 2h ago");
+    expect(freshItem.classList.contains("is-stale")).toBe(false);
+    const pull = fresh.root.querySelector<HTMLButtonElement>(".mse-activity-strip button")!;
+    expect(pull.textContent).toBe("Pull");
+    pull.click();
+    expect(pull.disabled).toBe(true);
+    await flush();
+    expect(pull.disabled).toBe(false);
+    expect(ankiCalls).toEqual([["pull"]]);
+
+    // A stale report is still shown without AnkiConnect, just without the Pull button.
+    const stale = await renderHub({
+      ...base,
+      frontmatter: { "Physics/anki-stats.md": ankiReport(hoursAgo(20 * 24)) },
+    });
+    const staleItem = strip(stale.root)[1]!;
+    expect(staleItem.textContent).toBe("Anki stats: 20d ago");
+    expect(staleItem.classList.contains("is-stale")).toBe(true);
+    expect(stale.root.querySelector(".mse-activity-strip button")).toBeNull();
+
+    const notPulled = await renderHub({ ...base, ankiAvailable: true });
+    expect(strip(notPulled.root)[1]?.textContent).toBe("Anki stats: not pulled yet");
+
+    const off = await renderHub(base);
+    expect(strip(off.root)).toHaveLength(1);
+  });
+});
+
+describe("HubView weak-topic pills", () => {
+  const WR = taggedEntry(
+    "Wirtschaftsrecht/quizzes/hgb.md",
+    "HGB",
+    [
+      ["w1", ["handelsregister"]],
+      ["w2", ["prokura"]],
+      ["w3", ["Prokura"]],
+      ["w4", ["insolvenz"]],
+    ],
+    ["Wirtschaftsrecht"],
+  );
+  const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 0, entries: [WR] };
+
+  it("combines exam mistakes and Anki struggles, hides the module-wide tag, and opens the mixer", async () => {
+    mixerCalls.length = 0;
+    const { root } = await renderHub({
+      ...base,
+      weak: ["w1", "w2"],
+      ok: ["w4"],
+      frontmatter: {
+        "Wirtschaftsrecht/anki-stats.md": ankiReport(hoursAgo(1), { struggling_ids: ["w2", "w3"] }),
+      },
+    });
+    const wrap = root.querySelector(".mse-dash-card .mse-weak-tags")!;
+    expect(wrap.querySelector(".mse-weak-tags-label")?.textContent).toBe("Weak topics:");
+    const pills = Array.from(wrap.querySelectorAll<HTMLButtonElement>("button.mse-weak-tag"));
+    expect(pills.map((p) => p.textContent)).toEqual(["#prokura(2)", "#handelsregister(1)"]);
+    expect(pills[0]!.title).toBe("1 weak in mock exams · 2 struggling in Anki · click to practice #prokura");
+    expect(wrap.textContent).not.toContain("wirtschaftsrecht");
+
+    pills[0]!.click();
+    expect(mixerCalls).toEqual([{ subjectKey: "folder:Wirtschaftsrecht", tags: ["prokura"] }]);
+  });
+
+  it("shows no pills without mistakes or struggles", async () => {
+    const { root } = await renderHub({ ...base, ok: ["w1", "w2"] });
+    expect(root.querySelector(".mse-weak-tags")).toBeNull();
+  });
+});
+
+describe("HubView push all to Anki", () => {
+  const base = {
+    hasFormatMd: true,
+    hasAgentsMd: true,
+    quizCount: 0,
+    entries: SUBJECT_ENTRIES,
+    // A module with only an exam note (no sets) never gets the button.
+    frontmatter: { "Law/Klausur.md": { exam_date: isoInDays(30) } },
+  };
+  const pushAll = (card: HTMLElement) =>
+    Array.from(card.querySelectorAll<HTMLButtonElement>(".mse-dash-actions button")).find(
+      (b) => b.textContent === "Push all to Anki",
+    );
+
+  it("appears on cards with sets only when AnkiConnect is available", async () => {
+    const off = await renderHub(base);
+    expect(cards(off.root).some((c) => pushAll(c))).toBe(false);
+
+    const on = await renderHub({ ...base, ankiAvailable: true });
+    const byName = new Map(cards(on.root).map((c) => [titleOf(c), c]));
+    expect(byName.has("Law")).toBe(true);
+    expect(pushAll(byName.get("Law")!)).toBeUndefined();
+    expect(pushAll(byName.get("Algorithms")!)?.title).toBe("Push all sets of Algorithms to Anki");
+  });
+
+  it("pushes the module's valid sets in one call, disabled while running", async () => {
+    ankiCalls.length = 0;
+    const { root } = await renderHub({ ...base, ankiAvailable: true });
+    const algo = cards(root).find((c) => titleOf(c) === "Algorithms")!;
+    const btn = pushAll(algo)!;
+    btn.click();
+    expect(btn.disabled).toBe(true);
+    await flush();
+    expect(btn.disabled).toBe(false);
+    expect(ankiCalls).toEqual([
+      ["pushSubject", "Algorithms", ["Algorithms – Pool 1", "Algorithms – Pool 2"]],
+    ]);
+  });
+});
+
+describe("HubView course-part rows", () => {
+  const rows = (card: HTMLElement) =>
+    Array.from(card.querySelectorAll<HTMLElement>(".mse-dash-parts .mse-part-row")).map((row) => ({
+      name: row.querySelector(".mse-part-name")?.textContent,
+      stats: row.querySelector(".mse-part-stats")?.textContent,
+      value: row.querySelector("progress.mse-part-bar")?.getAttribute("value"),
+      empty: row.classList.contains("mse-part-empty"),
+    }));
+  const card = (root: HTMLElement, title: string) => cards(root).find((c) => titleOf(c) === title)!;
+
+  it("splits a module by its content folders and flags the part without sets", async () => {
+    const { root } = await renderHub({
+      hasFormatMd: true,
+      hasAgentsMd: true,
+      quizCount: 0,
+      entries: [
+        setEntry("Wirtschaftsrecht/quizzes/hgb.md", "Handelsrecht Grundlagen", ["h1", "h2"]),
+        setEntry("Wirtschaftsrecht/quizzes/gmbh.md", "Gesellschaftsrecht GmbH", ["g1"]),
+        setEntry("Databases/quizzes/db.md", "Databases 1", ["d1"]),
+      ],
+      practiced: ["h1"],
+      frontmatter: {
+        "Wirtschaftsrecht/Handels und Gesellschaftsrecht/HGB.md": {},
+        "Wirtschaftsrecht/Arbeits und Insolvenzrecht/InsO.md": {},
+      },
+    });
+    expect(rows(card(root, "Wirtschaftsrecht"))).toEqual([
+      { name: "Arbeits und Insolvenzrecht", stats: "No sets yet", value: "0", empty: true },
+      { name: "Handels und Gesellschaftsrecht", stats: "1/3 practiced", value: "33", empty: false },
+    ]);
+    expect(card(root, "Databases").querySelector(".mse-dash-parts")).toBeNull();
+  });
+
+  it("uses parts from the exam note with weights as shares", async () => {
+    const { root } = await renderHub({
+      hasFormatMd: true,
+      hasAgentsMd: true,
+      quizCount: 0,
+      entries: [setEntry("VWL 2/quizzes/makro.md", "Makroökonomik", ["v1", "v2"])],
+      weak: ["v1"],
+      frontmatter: {
+        "VWL 2/Klausur VWL 2.md": {
+          exam_date: isoInDays(60),
+          parts: [
+            { name: "Grundlagen Makro", weight: 3 },
+            { name: "Geld und Währung", weight: 2 },
+          ],
+        },
+      },
+    });
+    expect(rows(card(root, "VWL 2"))).toEqual([
+      { name: "Grundlagen Makro (60%)", stats: "1/2 practiced · 1 weak", value: "50", empty: false },
+      { name: "Geld und Währung (40%)", stats: "No sets yet", value: "0", empty: true },
+    ]);
   });
 });
 

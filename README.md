@@ -23,6 +23,8 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 
 **Practice**
 - **Student dashboard:** the Study Hub shows one card per subject with a traffic-light readiness score, an exam countdown and quick actions (**Mixed exam**, **Repeat mistakes**, **Not practiced**, and the subject's sets). Subjects with an upcoming exam come first, soonest first. See [Exam dates and readiness](#exam-dates-and-readiness).
+- **Focus banner:** one recommended next step across all subjects (for example **Repeat mistakes (4)** for the subject with the nearest exam that isn't green yet), plus your sessions and questions of the last 7 days and how fresh your Anki stats are.
+- **Weak topics and course parts:** each subject card lists its weakest tags (from exam mistakes and Anki struggles; click one to practice just that topic) and, for multi-part courses, coverage per part so a part without any sets stands out.
 - **Exam mixer:** draw a mixed exam across subjects, sets, tags and question types, without creating extra quiz files.
 - **Repeat mistakes:** draws only questions whose latest attempt was wrong, partial or guessed.
 - **Material covered:** every set shows `5/7 practiced`; the mixer can draw only what you have not practiced yet.
@@ -33,7 +35,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Installable agent skill:** ships [`.agents/skills/mockdown-exams/SKILL.md`](.agents/skills/mockdown-exams/SKILL.md) so compatible agents (Claude Code, Codex, Cursor, …) can load the full authoring, grading and drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
 - **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
 - **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
-- **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
+- **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, a whole subject (**Push all to Anki** on its dashboard card), or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
 - **Pull Anki stats (desktop):** reads review history back from Anki (lapses, Again/Hard rate, intervals) and writes `<subject>/anki-stats.md` with weakest topics and struggling questions, readable by you and your agent. The mixer's **Struggled in Anki** focus option uses it, also when Anki is closed or on mobile.
 
 <details>
@@ -216,6 +218,21 @@ The readiness light combines what the plugin already knows:
 | Both | `60 % mock exams + 40 % Anki` |
 
 **Green** from 75 (needs at least half the questions practiced), **red** below 45 (only once there are at least 5 graded questions or 10 reviewed Anki cards), **yellow** otherwise, and grey while nothing is practiced yet. The exam date never changes the light: a close exam only highlights cards that are not green yet (**Exam soon**). Hover the score for the breakdown.
+
+**Course parts.** If a module has two or more parts, its card shows coverage per part. Parts come from a `parts` list on the exam note, otherwise from subfolders of `quizzes/`, otherwise from the module's content folders (e.g. `Wirtschaftsrecht/Handels und Gesellschaftsrecht/`). Sets are matched by folder, then by tag, then by words of the part name in the set's tags, title, source or ID (umlauts are folded, so `Währung` matches `waehrung`). Weights are shown as each part's share:
+
+```yaml
+---
+exam_date: 2027-06-17
+parts:
+  - name: Handels und Gesellschaftsrecht
+    tags: [handelsrecht, gesellschaftsrecht]   # optional
+    weight: 60                                 # optional
+  - name: Arbeits und Insolvenzrecht
+    folder: Arbeits und Insolvenzrecht         # optional, relative to the module
+    weight: 40
+---
+```
 
 ---
 

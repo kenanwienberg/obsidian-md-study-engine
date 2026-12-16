@@ -10,3 +10,4 @@ export * from "./mistakes";
 export * from "./coverage";
 export * from "./examDates";
 export * from "./readiness";
+export * from "./dashboardInsights";

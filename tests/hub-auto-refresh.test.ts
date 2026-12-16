@@ -182,7 +182,7 @@ describe("HubView auto-refresh on vault changes", () => {
         path: "Law/quizzes/q.md",
         tags: [],
         timeMin: null,
-        questions: [{ questionId: "l1", points: 1 }],
+        questions: [{ questionId: "l1", points: 1, tags: [] }],
       },
     };
     const hub = makeHub({}, [], {

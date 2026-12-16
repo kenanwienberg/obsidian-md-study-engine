@@ -1,8 +1,12 @@
 import { ItemView, Notice, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
 import {
+  type AnkiSnapshot,
   type AttemptOutcome,
   computeCoverage,
+  computePartCoverage,
   computeReadiness,
+  computeRecentActivity,
+  computeWeakTopicTags,
   collectLatestOutcomes,
   collectPracticedQuestionIds,
   type ExamDateCandidate,
@@ -14,22 +18,32 @@ import {
   formatCoverage,
   formatNumber,
   formatReadinessPill,
+  formatRelativeAge,
   GREEN_MIN_COVERAGE,
   groupBySubject,
   isAnswered,
+  isAnkiStale,
   isInArchivedSubject,
+  type NextBestAction,
   needsAttention,
   normalizeSubjectFolder,
+  type PartCoverage,
   pickExamDate,
+  pickNextBestAction,
+  type Quiz,
   type Readiness,
+  type RecentActivity,
   readinessLabel,
   resolveExamDate,
   type SubjectGroup,
+  type WeakTopicTag,
 } from "../formats";
 import {
   collectExamDateCandidatesBySubject,
+  collectSubjectContentSubfolders,
   discoverExamDateSubjectFolders,
   readAnkiSnapshot,
+  readExamNoteParts,
 } from "../hub/subjectSignals";
 import type MdStudyEnginePlugin from "../main";
 import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
@@ -81,6 +95,7 @@ export function compareDashboardModules(a: DashboardSortKey, b: DashboardSortKey
 
 /** One module (subject) card on the dashboard, computed once per data load. */
 interface DashboardModule extends DashboardSortKey {
+  readonly key: string;
   readonly group: SubjectGroup<QuizFileEntry>;
   readonly folder: string;
   readonly examDate: ExamDateInfo;
@@ -88,7 +103,15 @@ interface DashboardModule extends DashboardSortKey {
   readonly readiness: Readiness;
   readonly attention: boolean;
   readonly signal: ExamSignal;
+  readonly validQuizzes: readonly Quiz[];
   readonly validCount: number;
+  /** Same as `validCount`; the name `pickNextBestAction` expects. */
+  readonly setsCount: number;
+  readonly anki: AnkiSnapshot | null;
+  /** Most frequent topics among weak (exam) and struggling (Anki) questions. */
+  readonly weakTags: readonly WeakTopicTag[];
+  /** Coverage per course part; empty for single-part modules. */
+  readonly parts: readonly PartCoverage[];
 }
 
 export class HubView extends ItemView {
@@ -103,6 +126,8 @@ export class HubView extends ItemView {
   private dashboardModules: DashboardModule[] = [];
   /** Notes that supplied an exam date in the last render (to notice when it is removed). */
   private examDateNotePaths = new Set<string>();
+  /** Submitted sessions and answered questions in the last 7 days (all subjects). */
+  private recentActivity: RecentActivity | null = null;
   private allQuizzes: QuizFileEntry[] = [];
   private inProgressQuizIds = new Set<string>();
   private quizListEl: HTMLElement | null = null;
@@ -288,6 +313,11 @@ export class HubView extends ItemView {
     this.allQuizzes = quizzes;
     this.practicedQuestionIds = collectPracticedQuestionIds(history.map((h) => h.session));
     this.latestOutcomes = collectLatestOutcomes(history);
+    this.recentActivity = computeRecentActivity(
+      history.map((h) => h.session),
+      new Date(),
+      7,
+    );
     this.inProgressQuizIds = new Set(
       inProgress.flatMap((e) => (e.session ? [e.session.quizId] : [])),
     );
@@ -665,6 +695,12 @@ export class HubView extends ItemView {
       this.renderInProgressSection(container, inProgress);
     }
 
+    // Focus banner: the one next step across all modules, plus recent activity.
+    this.dashboardModules = this.buildDashboardModules();
+    if (this.dashboardModules.length > 0) {
+      this.renderFocusBanner(container);
+    }
+
     // Section: Vault Quizzes
     const quizzesSection = container.createDiv({ cls: "mse-hub-section" });
     const quizzesHead = quizzesSection.createDiv({ cls: "mse-hub-section-head" });
@@ -696,7 +732,6 @@ export class HubView extends ItemView {
     });
 
     this.quizListEl = quizzesSection.createDiv({ cls: "mse-hub-quiz-list" });
-    this.dashboardModules = this.buildDashboardModules();
     this.renderQuizList();
 
     // Section: Recent Submitted Results & Reviews
@@ -1041,7 +1076,19 @@ export class HubView extends ItemView {
       const examDate = resolveExamDate(group.folder, overrides, examCandidates, now);
       const anki = readAnkiSnapshot(this.app, group.folder, studyFolder);
       const readiness = computeReadiness(signal, anki, now);
+      // `parts:` live on the exam note, even when a manual date overrides its exam_date.
+      const examNotePath = examDate.notePath ?? pickExamDate(examCandidates, now)?.path ?? null;
+      const parts = computePartCoverage({
+        moduleFolder: group.folder,
+        quizzes: validQuizzes,
+        practicedIds: this.practicedQuestionIds,
+        latestOutcomes: this.latestOutcomes,
+        examNoteParts: examNotePath ? readExamNoteParts(this.app, examNotePath) : [],
+        // The vault root has no module subfolders, only other subjects.
+        contentSubfolders: group.folder ? collectSubjectContentSubfolders(this.app, group.folder) : [],
+      });
       return {
+        key: group.key,
         group,
         name: group.name,
         folder: group.folder,
@@ -1050,7 +1097,17 @@ export class HubView extends ItemView {
         readiness,
         attention: needsAttention(readiness, examDate.state),
         signal,
+        validQuizzes,
         validCount: validQuizzes.length,
+        setsCount: validQuizzes.length,
+        anki,
+        weakTags: computeWeakTopicTags(
+          validQuizzes,
+          this.latestOutcomes,
+          new Set(anki?.strugglingIds ?? []),
+          3,
+        ),
+        parts,
       };
     });
     return modules.sort(compareDashboardModules);
@@ -1142,6 +1199,13 @@ export class HubView extends ItemView {
       });
     }
 
+    if (module.weakTags.length > 0) {
+      this.renderWeakTags(card, module);
+    }
+    if (module.parts.length >= 2) {
+      renderPartRows(card, module.parts);
+    }
+
     // Quick actions: practice straight from the module (mixer with this subject preselected).
     const actions = card.createDiv({ cls: "mse-dash-actions" });
     const addAction = (
@@ -1178,6 +1242,19 @@ export class HubView extends ItemView {
         { onlyUnpracticed: true },
         { disabled: unpracticed <= 0 },
       );
+      if (this.plugin.isAnkiConnectAvailable()) {
+        const pushBtn = actions.createEl("button", {
+          text: "Push all to Anki",
+          cls: "mse-btn-sm",
+          attr: { type: "button", title: `Push all sets of ${group.name} to Anki` },
+        });
+        pushBtn.addEventListener("click", () => {
+          pushBtn.disabled = true;
+          void this.plugin.pushSubjectToAnki(group.name, module.validQuizzes).finally(() => {
+            pushBtn.disabled = false;
+          });
+        });
+      }
     }
 
     if (group.items.length === 0 && examDate.notePath) {
@@ -1187,12 +1264,7 @@ export class HubView extends ItemView {
         cls: "mse-btn-sm",
         attr: { type: "button", title: `Open ${notePath}` },
       });
-      openNoteBtn.addEventListener("click", () => {
-        const file = this.app.vault.getAbstractFileByPath(notePath);
-        if (file instanceof TFile) {
-          void this.app.workspace.getLeaf("tab").openFile(file);
-        }
-      });
+      openNoteBtn.addEventListener("click", () => this.openNote(notePath));
     }
 
     if (group.items.length > 0) {
@@ -1220,6 +1292,134 @@ export class HubView extends ItemView {
         if (open) this.expandedSubjects.add(group.key);
         else this.expandedSubjects.delete(group.key);
       });
+    }
+  }
+
+  private openNote(path: string): void {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) {
+      void this.app.workspace.getLeaf("tab").openFile(file);
+    }
+  }
+
+  /** "Weak topics:" pills; each opens the mixer for this module, filtered to that tag. */
+  private renderWeakTags(card: HTMLElement, module: DashboardModule): void {
+    const wrap = card.createDiv({ cls: "mse-weak-tags" });
+    wrap.createSpan({ cls: "mse-weak-tags-label", text: "Weak topics:" });
+    for (const wt of module.weakTags) {
+      const breakdown = [
+        wt.examWeak > 0 ? `${wt.examWeak} weak in mock exams` : null,
+        wt.ankiStruggling > 0 ? `${wt.ankiStruggling} struggling in Anki` : null,
+      ].filter((part): part is string => part !== null);
+      const title = `${breakdown.join(" · ")} · click to practice #${wt.tag}`;
+      const pill = wrap.createEl("button", {
+        cls: "mse-weak-tag",
+        attr: { type: "button", title, "aria-label": title },
+      });
+      pill.createSpan({ text: `#${wt.tag}` });
+      pill.createSpan({ cls: "mse-weak-tag-count", text: `(${wt.total})` });
+      pill.addEventListener("click", () => {
+        void this.plugin.openCustomExamMixer({ subjectKey: module.key, tags: [wt.tag] });
+      });
+    }
+  }
+
+  /** Banner with the one recommended next step, plus 7-day activity and Anki freshness. */
+  private renderFocusBanner(container: HTMLElement): void {
+    const action = pickNextBestAction(this.dashboardModules);
+    const showAnki =
+      this.plugin.isAnkiConnectAvailable() || this.dashboardModules.some((m) => m.anki !== null);
+    if (!action && !this.recentActivity && !showAnki) return;
+
+    const banner = container.createDiv({ cls: "mse-focus-banner" });
+    if (action) {
+      const main = banner.createDiv({ cls: "mse-focus-main" });
+      if (action.kind === "on-track") {
+        banner.addClass("is-on-track");
+        main.createSpan({ cls: "mse-focus-label", text: "On track" });
+        main.createSpan({ cls: "mse-focus-title", text: action.reason });
+        main.createSpan({
+          cls: "mse-focus-reason",
+          text: "Every module with sets is green. Keep it fresh with a mixed exam now and then.",
+        });
+      } else {
+        const module = this.dashboardModules.find((m) => m.key === action.moduleKey);
+        banner.toggleClass("is-attention", module?.attention ?? false);
+        main.createSpan({ cls: "mse-focus-label", text: "Focus today" });
+        main.createSpan({ cls: "mse-focus-title", text: action.moduleName });
+        main.createSpan({ cls: "mse-focus-reason", text: action.reason });
+        const actionsEl = banner.createDiv({ cls: "mse-focus-actions" });
+        const cta = actionsEl.createEl("button", {
+          text: action.cta,
+          cls: "mod-cta mse-btn-sm",
+          attr: { type: "button" },
+        });
+        cta.addEventListener("click", () => this.runNextBestAction(action));
+      }
+    }
+
+    const strip = banner.createDiv({ cls: "mse-activity-strip" });
+    const activity = this.recentActivity;
+    const days = activity?.windowDays ?? 7;
+    if (activity && activity.sessions > 0) {
+      strip.createSpan({
+        cls: "mse-activity-item",
+        text: `Last ${days}d: ${activity.sessions} session${activity.sessions === 1 ? "" : "s"} · ${activity.answered} question${activity.answered === 1 ? "" : "s"}`,
+      });
+    } else {
+      const lastAge = formatRelativeAge(activity?.lastAt ?? null, new Date());
+      strip.createSpan({
+        cls: "mse-activity-item is-idle",
+        text: lastAge
+          ? `Last ${days}d: no sessions (last ${lastAge})`
+          : `Last ${days}d: no sessions yet`,
+      });
+    }
+
+    if (showAnki) {
+      const latest = latestAnkiUpdate(this.dashboardModules);
+      const now = new Date();
+      const age = formatRelativeAge(latest, now);
+      const ankiItem = strip.createSpan({
+        cls: "mse-activity-item",
+        text: age ? `Anki stats: ${age}` : "Anki stats: not pulled yet",
+      });
+      ankiItem.toggleClass("is-stale", latest !== null && isAnkiStale(latest, now));
+      ankiItem.toggleClass("is-idle", latest === null);
+      if (this.plugin.isAnkiConnectAvailable()) {
+        const pullBtn = strip.createEl("button", {
+          text: "Pull",
+          cls: "mse-btn-sm",
+          attr: { type: "button", title: "Read your Anki review history into anki-stats.md" },
+        });
+        pullBtn.addEventListener("click", () => {
+          pullBtn.disabled = true;
+          void this.plugin.pullAnkiStats().finally(() => {
+            pullBtn.disabled = false;
+          });
+        });
+      }
+    }
+  }
+
+  private runNextBestAction(action: Exclude<NextBestAction, { kind: "on-track" }>): void {
+    const subjectKey = action.moduleKey;
+    switch (action.kind) {
+      case "open-exam-note":
+        if (action.notePath) this.openNote(action.notePath);
+        return;
+      case "mistakes":
+        void this.plugin.openCustomExamMixer({ subjectKey, onlyMistakes: true });
+        return;
+      case "anki-struggling":
+        void this.plugin.openCustomExamMixer({ subjectKey, onlyAnkiStruggling: true });
+        return;
+      case "unpracticed":
+        void this.plugin.openCustomExamMixer({ subjectKey, onlyUnpracticed: true });
+        return;
+      case "mixed":
+        void this.plugin.openCustomExamMixer({ subjectKey });
+        return;
     }
   }
 
@@ -1342,6 +1542,51 @@ export class HubView extends ItemView {
         ).open();
       });
     }
+  }
+}
+
+/** Latest `updated_at` across the modules' Anki reports, or null without any report. */
+function latestAnkiUpdate(modules: readonly DashboardModule[]): string | null {
+  let latest: string | null = null;
+  let latestMs = -Infinity;
+  for (const m of modules) {
+    const at = m.anki?.updatedAt ?? null;
+    const ms = at === null ? Number.NaN : Date.parse(at);
+    if (!Number.isNaN(ms) && ms > latestMs) {
+      latest = at;
+      latestMs = ms;
+    }
+  }
+  return latest;
+}
+
+/** Coverage per course part; parts without any set are flagged so gaps stand out. */
+function renderPartRows(card: HTMLElement, parts: readonly PartCoverage[]): void {
+  const weighted = parts.filter((p) => p.weight !== null);
+  const weightSum = weighted.reduce((sum, p) => sum + (p.weight ?? 0), 0);
+  const wrap = card.createDiv({ cls: "mse-dash-parts" });
+  for (const part of parts) {
+    const row = wrap.createDiv({ cls: "mse-part-row" });
+    row.toggleClass("mse-part-empty", part.total === 0);
+    const share =
+      part.weight !== null && weightSum > 0 ? Math.round((part.weight / weightSum) * 100) : null;
+    row.createSpan({
+      cls: "mse-part-name",
+      text: share !== null ? `${part.name} (${share}%)` : part.name,
+      attr: { title: part.name },
+    });
+    const stats =
+      part.total === 0
+        ? "No sets yet"
+        : [`${part.practiced}/${part.total} practiced`, part.weak > 0 ? `${part.weak} weak` : null]
+            .filter((x): x is string => x !== null)
+            .join(" · ");
+    row.createSpan({ cls: "mse-part-stats", text: stats });
+    const percent = part.total > 0 ? Math.round((part.practiced / part.total) * 100) : 0;
+    row.createEl("progress", {
+      cls: "mse-part-bar",
+      attr: { max: "100", value: String(percent), "aria-label": `${part.name}: ${stats}` },
+    });
   }
 }
 

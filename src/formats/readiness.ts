@@ -65,6 +65,8 @@ export interface AnkiSnapshot {
   readonly updatedAt: string | null;
   /** Vault path of the report note. */
   readonly path?: string;
+  /** Question IDs listed as struggling (`struggling_ids`), when the report has the list. */
+  readonly strugglingIds?: readonly string[];
 }
 
 export interface ExamBreakdown {

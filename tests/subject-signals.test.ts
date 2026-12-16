@@ -1,4 +1,4 @@
-import type { CachedMetadata, TFile } from "obsidian";
+import type { CachedMetadata, TAbstractFile, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 import {
   type SubjectSignalSource,
@@ -6,8 +6,10 @@ import {
   ankiStatsPathsFor,
   collectExamDateCandidates,
   collectExamDateCandidatesBySubject,
+  collectSubjectContentSubfolders,
   discoverExamDateSubjectFolders,
   readAnkiSnapshot,
+  readExamNoteParts,
 } from "../src/hub/subjectSignals";
 
 type Frontmatter = Record<string, unknown>;
@@ -105,7 +107,25 @@ describe("ankiSnapshotFromFrontmatter", () => {
       unseen: 8,
       updatedAt: "2026-12-15T10:00:00.000Z",
       path: "Algorithms/anki-stats.md",
+      strugglingIds: [],
     });
+  });
+
+  it("reads struggling_ids from the frontmatter, deduplicated and trimmed", () => {
+    const snap = ankiSnapshotFromFrontmatter({
+      ...ANKI_FM,
+      struggling_ids: ["wr-01", " wr-02 ", "", 7, null, "wr-01"],
+    });
+    expect(snap?.strugglingIds).toEqual(["wr-01", "wr-02"]);
+  });
+
+  it("leaves strugglingIds out when the report has no list", () => {
+    const rest: Frontmatter = { ...ANKI_FM };
+    delete rest["struggling_ids"];
+    expect(ankiSnapshotFromFrontmatter(rest)).not.toHaveProperty("strugglingIds");
+    expect(ankiSnapshotFromFrontmatter({ ...ANKI_FM, struggling_ids: "wr-01" })).not.toHaveProperty(
+      "strugglingIds",
+    );
   });
 
   it("accepts numeric strings and Date timestamps", () => {
@@ -174,5 +194,88 @@ describe("readAnkiSnapshot", () => {
   it("skips a report that is not indexed or not ours", () => {
     const app = fakeApp({ "Algorithms/anki-stats.md": null });
     expect(readAnkiSnapshot(app, "Algorithms")).toBeNull();
+  });
+});
+
+describe("readExamNoteParts", () => {
+  it("reads plain names and objects with tags, folder and weight", () => {
+    const app = fakeApp({
+      "Wirtschaftsrecht/Klausur Wirtschaftsrecht.md": {
+        exam_date: "2027-06-17",
+        parts: [
+          { name: "Handels und Gesellschaftsrecht", tag: "#Handelsrecht", tags: ["gesellschaftsrecht"], weight: 60 },
+          { name: "Arbeits und Insolvenzrecht", folder: "Arbeits und Insolvenzrecht", weight: 40 },
+          "Grundlagen",
+          { tags: ["no-name"] },
+          { name: "  " },
+          { name: "Bad weight", weight: -1 },
+          42,
+        ],
+      },
+    });
+    expect(readExamNoteParts(app, "Wirtschaftsrecht/Klausur Wirtschaftsrecht.md")).toEqual([
+      { name: "Handels und Gesellschaftsrecht", tags: ["handelsrecht", "gesellschaftsrecht"], weight: 60 },
+      { name: "Arbeits und Insolvenzrecht", folder: "Arbeits und Insolvenzrecht", weight: 40 },
+      { name: "Grundlagen" },
+      { name: "Bad weight" },
+    ]);
+  });
+
+  it("returns [] without parts or for unknown notes", () => {
+    const app = fakeApp({ "M/Exam.md": { exam_date: "2027-01-01" }, "M/Odd.md": { parts: "A, B" } });
+    expect(readExamNoteParts(app, "M/Exam.md")).toEqual([]);
+    expect(readExamNoteParts(app, "M/Odd.md")).toEqual([]);
+    expect(readExamNoteParts(app, "Missing.md")).toEqual([]);
+  });
+});
+
+describe("collectSubjectContentSubfolders", () => {
+  const notes: Record<string, Frontmatter | null> = {
+    "Wirtschaftsrecht/Klausur Wirtschaftsrecht.md": null,
+    "Wirtschaftsrecht/Handels und Gesellschaftsrecht/HGB.md": null,
+    "Wirtschaftsrecht/Handels und Gesellschaftsrecht/Deep/Prokura.md": null,
+    "Wirtschaftsrecht/Arbeits und Insolvenzrecht/InsO.md": null,
+    "Wirtschaftsrecht/quizzes/Set 1.md": null,
+    "Wirtschaftsrecht/Sessions/s1.md": null,
+    "Wirtschaftsrecht/reviews/r1.md": null,
+    "Wirtschaftsrecht/exports/anki.md": null,
+    "Wirtschaftsrecht/.trash/old.md": null,
+    "WirtschaftsrechtAlt/Other/x.md": null,
+    "Root/x.md": null,
+  };
+
+  it("infers direct content folders from note paths when no folder tree is available", () => {
+    const app = fakeApp(notes);
+    expect(collectSubjectContentSubfolders(app, "Wirtschaftsrecht/")).toEqual([
+      "Arbeits und Insolvenzrecht",
+      "Handels und Gesellschaftsrecht",
+    ]);
+    expect(collectSubjectContentSubfolders(app, "Nowhere")).toEqual([]);
+    expect(collectSubjectContentSubfolders(app, "")).toEqual(["Root", "Wirtschaftsrecht", "WirtschaftsrechtAlt"]);
+  });
+
+  it("uses the vault folder tree when available (including folders without notes)", () => {
+    const folder = (name: string, children: unknown[] = []) => ({ name, path: name, children });
+    const file = (name: string) => ({ name, path: name, extension: "md" });
+    const tree = folder("VWL 2", [
+      folder("Grundlagen Makro"),
+      folder("Geld und Währung", [file("Notes.md")]),
+      folder("quizzes"),
+      folder("exports"),
+      folder(".obsidian"),
+      file("Klausur VWL 2.md"),
+    ]);
+    const base = fakeApp({});
+    const app: SubjectSignalSource = {
+      ...base,
+      vault: {
+        ...base.vault,
+        getAbstractFileByPath: (path: string) =>
+          (path === "VWL 2" ? tree : null) as unknown as TAbstractFile | null,
+      },
+    };
+    expect(collectSubjectContentSubfolders(app, "VWL 2")).toEqual(["Geld und Währung", "Grundlagen Makro"]);
+    // Unknown folder in the tree: falls back to note paths (none here).
+    expect(collectSubjectContentSubfolders(app, "Missing")).toEqual([]);
   });
 });
