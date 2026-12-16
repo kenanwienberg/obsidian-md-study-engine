@@ -5,20 +5,20 @@ description: Create, revise, grade, and target mock exams for the Mockdown Exams
 
 # Mockdown Exams Skill
 
-Author valid, exam-grade Markdown quiz sets, grade submitted sessions, and generate targeted follow-up drills for the **Mockdown Exams** Obsidian plugin (`md-study-engine`).
+Work with **Mockdown Exams** (`md-study-engine`) Markdown files in an Obsidian vault: author and revise `exam: quiz` sets, grade submitted `exam: session` notes into `exam: review` files, and create targeted follow-up drills.
 
-For the full file format contract and complete examples (`exam: quiz`, `exam: session`, `exam: review`), read [`references/format.md`](references/format.md). If the student's vault already contains `md-study-engine/FORMAT.md` or `md-study-engine/AGENTS.md`, respect any vault-specific layout or rules there too.
+Read [`references/format.md`](references/format.md) for the exact `format: 1` schema and examples. If the vault already has `md-study-engine/FORMAT.md` or `md-study-engine/AGENTS.md`, follow any vault-specific conventions there too.
 
 ---
 
-## Core Boundaries
+## Hard Invariants
 
 - **Write ownership:**
-  - **You write:** `<subject>/quizzes/<quiz_id>.md`, `<subject>/reviews/<session_id>.md`, and optional mistake-log / `error-types.md` notes when requested or already present.
-  - **Plugin writes:** `<subject>/sessions/<session_id>.md` (read-only for agents — **never** edit files in `sessions/`).
-- **Subject isolation:** Base questions strictly on the lecture notes, slides, or professor review sheets for the student's **current subject**. Never pull course facts from other subjects' quizzes, sessions, or shared `md-study-engine/` instruction files.
-- **Stable IDs (critical for history & AnkiConnect):** Never rename or renumber existing `question_id` values when revising a quiz unless an ID is invalid or duplicated. Mockdown Exams tracks attempt history and updates pushed Anki cards in place via `mse-id:<question_id>` tags without writing Anki IDs into notes.
-- **No direct Anki mutation by default:** Author clean quiz Markdown so the student can run mock exams in Obsidian and push sets or mistakes to Anki from the plugin. Do not push directly to AnkiConnect unless the student explicitly asks.
+  - **Agent writes:** `<subject>/quizzes/<quiz_id>.md`, `<subject>/reviews/<session_id>.md`, and optional mistake-log / `error-types.md` notes.
+  - **Plugin writes:** `<subject>/sessions/<session_id>.md` — treat `sessions/` as **read-only**, never edit them.
+- **Subject isolation & faithfulness:** Ground every question strictly in the student's materials for the **current subject**. Never pull course facts from other subjects or from shared `md-study-engine/` instruction files. If source material is ambiguous or incomplete, flag it rather than inventing facts.
+- **Stable IDs:** Never rename or renumber existing valid `question_id` values when editing a quiz. Both session history and the plugin's AnkiConnect push (`mse-id:<question_id>` tags) depend on stable IDs to update cards in place.
+- **No unrequested Anki writes:** Write clean quiz Markdown; let the student push sets or mistakes from the plugin unless they explicitly ask you to touch Anki directly.
 
 ---
 
@@ -29,66 +29,40 @@ Default per-module layout (the plugin discovers `exam: quiz` notes anywhere in t
 ```text
 <subject-folder>/
 ├── lecture slides & notes ...
-├── quizzes/<quiz_id>.md        # Quiz sets you create/edit
-├── sessions/<session_id>.md    # Written only by the Obsidian plugin
-└── reviews/<session_id>.md     # Reviews you write (exact same filename as session)
+├── quizzes/<quiz_id>.md        # Quiz sets (agent)
+├── sessions/<session_id>.md    # Exam runs (plugin only, read-only)
+└── reviews/<session_id>.md     # Graded reviews (agent; same filename as session)
 ```
 
-If the vault uses central mode, place files inside the configured study folder (`md-study-engine/quizzes/<subject>/`, `reviews/`).
+In central mode, files live under `md-study-engine/` (`quizzes/<subject>/`, `sessions/`, `reviews/`).
 
 ---
 
-## Workflow 1: Create a Quiz Set
+## Workflows
 
-1. **Inspect the subject folder first:**
-   - Read the target lecture notes, slides, or professor review sheets.
-   - Scan existing `<subject>/quizzes/*.md` files to avoid duplicate questions and ensure globally unique `quiz_id` and `question_id` values (`a-z0-9-`, e.g. `wr-v1-001`).
-2. **Choose question types deliberately:**
-   - **`card`** — Short active recall answered in the student's own words (default `1 pt`): definitions, legal norms/sections, core formulas, crisp distinctions. Also translates cleanest to Anki flashcards.
-   - **`mc`** — Single-select or multi-select (`2–9` options, `>1` checked = multi-select): sharp distinctions, traps, prerequisites, true/false contrasts. Keep distractors plausible and parallel in length/specificity so wording never leaks the answer.
-   - **`free`** — Structured explanations, case applications, derivations, multi-step reasoning (`points` required + `### Rubric` required for consistent grading).
-3. **Apply question-writing quality rules:**
-   - **One target per question:** Especially for `card`, test one concept, reason, or distinction. Split compound prompts that hide unrelated facts.
-   - **Self-contained, no leaks:** Every question must stand alone without surrounding lecture text and must not telegraph the answer.
-   - **Prefer understanding over rote wording:** Ask *why*, *how*, *when*, or *what differs* — not just "Define X" (unless exact statutory/exam wording is required, e.g. law definitions).
-   - **Respect professor templates:** When the source is a professor's review sheet or sample exam, cover its questions faithfully, preserve exact statutory/textbook references in `- reference:`, and align point weights and rubrics to exam expectations.
-   - **Minimal `### Solution`, extra context in `### Explanation`:** Keep `### Solution` to the smallest complete answer that earns full credit; put background, examples, or common traps in `### Explanation`.
-   - **Fewer, stronger questions:** Be selective — do not turn every sentence of a slide deck into filler questions. If a source claim is ambiguous or missing, flag it instead of inventing facts.
-4. **Verify format strictly before finishing:**
-   - Required frontmatter: `exam: quiz`, `format: 1`, `quiz_id`, `title` (optional: `tags`, `time_min`, `source`).
-   - Required per-question heading: `## <question_id>` (optional ` – Short Title`), with `- type: mc | free | card` immediately below.
-   - Allowed `###` headings only (`Question`, `Options`, `Solution`, `Rubric`, `Explanation`) — typos fail plugin validation.
-   - No `##` or `###` headings inside prose outside fenced code blocks (` ``` ` / `~~~`).
-   - LaTeX: `$...$` (inline) and `$$...$$` (display) work natively in both Obsidian and Mockdown Exams' Anki push.
+### 1. Create a Quiz Set
+1. Read the target course materials and scan existing `<subject>/quizzes/*.md` files to avoid duplicating already-covered questions and to pick globally unique `quiz_id` and `question_id` values (`a-z0-9-`, e.g. `wr-v1-001`).
+2. Use your judgment on scope, difficulty, and mix of `mc` (single or multi-select), `free` (requires `points` and benefits from `### Rubric`), and `card` (short own-words recall; translates cleanest to Anki). When working from a professor's review sheet or sample exam, stay faithful to its coverage and references (`- reference:`).
+3. Keep `### Solution` concise (what earns full credit) and put optional extra context in `### Explanation`.
+4. Verify strict schema compliance against [`references/format.md`](references/format.md):
+   - Required frontmatter: `exam: quiz`, `format: 1`, `quiz_id`, `title`.
+   - Only allowed `###` subsections (`Question`, `Options`, `Solution`, `Rubric`, `Explanation`) — unknown headings fail validation.
+   - No `##` or `###` headings inside question/solution prose outside fenced code blocks.
+   - Use standard `$...$` / `$$...$$` for LaTeX (works in both Obsidian and Anki push).
 
----
+### 2. Revise or Fix an Existing Quiz Set
+- Preserve all valid `quiz_id` and `question_id` values.
+- Fix reported validation errors strictly against [`references/format.md`](references/format.md) without dropping question content.
 
-## Workflow 2: Revise or Fix an Existing Quiz Set
+### 3. Grade a Submitted Session
+1. Read `<subject>/sessions/<session_id>.md` (`status: submitted`) plus any prior reviews or mistake-log / `error-types.md` note (check the subject folder first, then `md-study-engine/`).
+2. Grade every `free` and answered `card` response strictly to exam standards against its `### Reference Solution` and `### Grading Rubric`. (`mc` is already auto-graded by the plugin, though brief feedback and `error_types` on missed/guessed MC items are welcome.)
+3. Write `<subject>/reviews/<session_id>.md` (exact same filename as the session):
+   - Required frontmatter: `exam: review`, `format: 1`, `session_id`, `date` (`YYYY-MM-DD`).
+   - Exact matching `## <answer_id>` headings, with `- points:` (`0` to `max_points`) and `### Feedback`.
+   - Include `## Recommendations` with concrete next steps and trailing backtick tags (e.g. `` `kaufmann` `prokura` ``).
+   - Reuse existing slugs from `error-types.md` under `- error_types:` when present; list new suggestions under `## Suggested Error Types` without editing `error-types.md` unasked.
 
-- **Preserve all valid `question_id`s** and frontmatter `quiz_id` so past sessions, mistake tracking, and AnkiConnect updates (`mse-id:<question_id>`) stay linked.
-- When fixing validator errors, consult `references/format.md` and fix every reported line/section without dropping question content.
-- When improving weak questions, tighten ambiguous prompts, fix leaking MC distractors, add missing `### Rubric` criteria on `free` questions, and move verbose commentary from `### Solution` into `### Explanation`.
-
----
-
-## Workflow 3: Grade a Submitted Session
-
-1. Read `<subject>/sessions/<session_id>.md` (must have `status: submitted`; never modify it).
-2. Also check for prior reviews in `<subject>/reviews/` and any mistake-log / `error-types.md` note (check the subject folder first, then `md-study-engine/`) to spot recurring patterns.
-3. Grade strictly to exam standards:
-   - Grade every `type: free` and every answered `type: card` response against its `### Reference Solution` and `### Grading Rubric`. Deduct points when key justifications, conditions, mechanisms, or statutory/formula citations are missing.
-   - `mc` answers are already auto-graded by the plugin (`- points:` is ignored for `mc`), but add concise `### Feedback` and `- error_types:` for missed or guessed MC questions when helpful.
-4. Write `<subject>/reviews/<session_id>.md` (exact same filename as the session):
-   - Frontmatter: `exam: review`, `format: 1`, `session_id`, `date` (`YYYY-MM-DD`), optional `reviewed_by`.
-   - Include `## Overall` with `- points: <earned> / <max>` and a brief summary.
-   - One `## <answer_id>` section per graded item (matching the exact `## <answer_id>` heading in the session file) with `- points:`, optional `- error_types:`, and `### Feedback`.
-   - Include `## Recommendations` with 2–5 concrete next study steps and trailing topic tags in backticks (e.g. `` `kaufmann` `prokura` ``).
-   - If you propose new error-type slugs, list them under `## Suggested Error Types` without editing `error-types.md` unasked.
-
----
-
-## Workflow 4: Generate Targeted Follow-Up Practice
-
+### 4. Generate Targeted Follow-Up Practice
 1. Read recent `reviews/`, `sessions/`, and any mistake-log note for the **current subject**.
-2. Identify recurring `error_types`, weak tags, missed/partial/guessed questions, and open recommendations.
-3. Create a focused drill set at `<subject>/quizzes/targeted-<YYYY-MM-DD>.md` (unique `quiz_id` and `question_id`s) targeting those gaps from fresh angles rather than copying old prompts verbatim.
+2. Create a focused drill set at `<subject>/quizzes/targeted-<YYYY-MM-DD>.md` (unique `quiz_id` and `question_id`s) addressing recurring weaknesses, missed/guessed items, and open recommendations.
