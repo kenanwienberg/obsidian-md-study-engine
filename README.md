@@ -17,17 +17,22 @@ Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Cod
 **Exams**
 - **Distraction-free exam view:** questions rendered natively by Obsidian (LaTeX, Mermaid, code, tables, callouts, `[[links]]`), floating translucent exam header with countdown and overtime, circular question navigator, `Cmd/Ctrl+S` and `1–9` shortcuts, autosave into a session note.
 - **Three question types:** multiple choice (single or multi-select, shuffled, with an "unsure" toggle), free text with points and a rubric, and flashcards answered in your own words.
+- **Math in answers:** write proofs and calculations with LaTeX (`$…$`, `$$…$$`). A live preview appears below the answer field, and the results view renders your answer the same way.
+- **Write by hand:** print a running exam as a worksheet PDF with answer boxes, write on paper or a tablet, and save the filled-in PDF next to the session. Your agent grades the handwriting.
+- **Works on phones:** a compact exam view with a slim header; abort and Save sit in the view's `⋯` menu.
 - **Spoiler-free cover:** quiz notes and running sessions open behind a start screen, so answer keys stay hidden until you choose to edit the raw Markdown.
 
 **Grading**
 - **Instant multiple choice results** with a clear diff of what you picked and what was correct.
 - **Free text graded by your agent:** one click copies a grading prompt; your agent writes a review note and the results view picks it up live (points, feedback, error types, next steps).
+- **Grade everything at once:** the Study Hub shows how many submitted exams still wait for grading and copies one prompt that grades all of them.
 
 **Practice**
 - **Student dashboard:** the Study Hub shows one card per subject with a color-coded SVG readiness ring, an exam countdown, quick practice actions (**Mixed exam**, **Repeat mistakes**, **Not practiced**), an expandable **Sets** list, and a `⋯` menu for exam dates, Anki push, and archiving. Subjects with an upcoming exam come first, soonest first. See [Exam dates and readiness](#exam-dates-and-readiness).
 - **Focus banner:** one recommended next step across all subjects (for example **Repeat mistakes (4)** for the subject with the nearest exam that isn't green yet), plus your sessions and questions of the last 7 days and how fresh your Anki stats are.
 - **Weak topics and course parts:** each subject card lists its weakest tags (from exam mistakes and Anki struggles; click one to practice just that topic) and, for multi-part courses, coverage per part so a part without any sets stands out.
 - **Exam mixer:** draw a mixed exam across subjects, sets, tags and question types, without creating extra quiz files.
+- **Full-length mock exam:** one click draws an exam as long as the real one, split by course part as in your exam note.
 - **Repeat mistakes:** draws only questions whose latest attempt was wrong, partial or guessed.
 - **Material covered:** every set shows `5/7 practiced`; the mixer can draw only what you have not practiced yet.
 - **Subjects and archive:** sets are grouped by subject folder; archive last semester's subjects to hide them.
@@ -40,7 +45,7 @@ Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Cod
 **Anki integration (optional)**
 - **Send flashcards** with [AnkiConnect](#set-up-ankiconnect). Push one set, a whole subject or just the questions you missed. Later pushes update the same cards and preserve their review history.
 - **Pull Anki stats** to save weak topics and difficult cards in `<subject>/anki-stats.md`. The exam mixer's **Struggled in Anki** filter uses this local report even after you close Anki.
-- **Export a file manually** by asking your agent to create an Anki import file. This option works without AnkiConnect.
+- **Export a file manually** by asking your agent to create an Anki import file. This option works without AnkiConnect. The file tags each card with its `mse-id`, so a later push updates these cards instead of duplicating them.
 
 <details>
 <summary>More screenshots</summary>
@@ -131,6 +136,8 @@ Direct integration is optional and disabled by default. It requires the desktop 
 3. In Obsidian, open **Settings → Mockdown Exams → AnkiConnect**, enable **Send questions to Anki** and click **Test connection**. The default address is `http://127.0.0.1:8765`.
 4. Choose **Push mistakes to Anki** in an exam result. After reviewing the cards in Anki, click **Pull Anki stats** in the Study Hub. Select **Struggled in Anki** in the exam mixer to practice the difficult questions again.
 
+**Avoiding duplicate cards:** every pushed card carries an `mse-id:<question_id>` tag. Later pushes find cards by this tag anywhere in your collection and update them in place, so review history is kept, and changing **Root deck** moves them instead of copying them. Cards you imported yourself without this tag are not recognized, and a push adds a second copy next to them. To avoid that, either use the manual export prompt (it adds the tag), add the `mse-id:<question_id>` tag to your existing cards in Anki (their note type needs `Front` and `Back` fields, like Anki's Basic type), or delete the old copies after the first push.
+
 ---
 
 ## Usage
@@ -207,6 +214,8 @@ After **Submit**, multiple choice is graded instantly. Click **Copy grading prom
 ### 5. Results and review
 The results view shows your score, the agent's feedback per question and recommended next steps. Use **Repeat mistakes** or **Not practiced yet** in the mixer for the next round.
 
+**Write by hand.** While an exam runs, **Create worksheet PDF** writes a worksheet note (questions, MC tick boxes, large answer boxes, one page per free-text question) and opens Obsidian's *Export to PDF*. Fill it in on paper or a tablet, then save the filled-in PDF in the session's folder with a file name that starts with the session ID. On submit, every free-text and flashcard answer you did not type links to that PDF, and the grading prompt tells your agent to read only the PDF and skip the MC pages.
+
 Free-text answers always need a grade, even when blank. Cards only need one when answered.
 A blank exam card earns zero. A blank practice card is skipped and excluded from the maximum.
 A missing MC result is marked unresolved. Check the source quiz before the next attempt.
@@ -222,9 +231,12 @@ Each subject card in the Study Hub shows a countdown to its exam. The date comes
 ```yaml
 ---
 exam_date: 2027-06-17   # YYYY-MM-DD
-exam_time: "09:00"      # optional, shown in the tooltip
+exam_time: "09:00"      # optional, shown in the tooltip ("09:00–11:00" also works)
+exam_minutes: 120       # optional, length of the real exam
 ---
 ```
+
+**Full-length mock exam.** When the exam note gives the length (`exam_minutes`, the German `dauer_min`, or an `exam_time` range such as `"09:00–11:00"`), the subject card shows **Mock exam (120 min)**. It opens the mixer with that many points (1 pt = 1 min) and the real time limit, split by course part using the `weight` of each part (equal shares without weights). If the sets hold fewer points than the real exam, the time limit shrinks to match.
 
 Notes directly in the subject folder take priority over nested ones; with several dates, the earliest upcoming one is used. Clearing a manual date falls back to the note.
 
@@ -258,8 +270,9 @@ parts:
 ## Validate agent output
 
 Run **Initialize agent files** to add the standalone `validate.cjs` to your shared study folder.
-On plugin load, folders with both FORMAT.md and AGENTS.md automatically receive a missing validator.
-Unmodified plugin copies are updated using a SHA-256 checksum. Modified or unrelated copies are preserved.
+The plugin never adds this file on its own. If it is missing, the Study Hub shows it and you can add it with one click.
+On plugin load, unmodified copies installed by the plugin are updated using a SHA-256 checksum. Modified or unrelated copies are preserved.
+Why a script in your vault: your agent can check its own output in one command instead of re-reading FORMAT.md, which saves tokens and catches format errors before you open the result.
 The Study Hub setup panel shows the validator status. Click it to copy its path. If it differs from
 the bundled version, move it aside and initialize again to install the bundled copy.
 The plugin never executes the CLI. Use a trusted copy with Node.js 18.3+ from your vault root.

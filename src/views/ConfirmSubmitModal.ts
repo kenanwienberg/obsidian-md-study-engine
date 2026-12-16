@@ -6,6 +6,8 @@ export interface ConfirmSubmitInfo {
   readonly unansweredNumbers: readonly number[];
   readonly elapsedSeconds: number;
   readonly overtimeSeconds: number;
+  /** File name of the filled-in handwritten PDF, if one was found next to the session. */
+  readonly handwrittenPdfName?: string | null;
 }
 
 export class ConfirmSubmitModal extends Modal {
@@ -29,6 +31,12 @@ export class ConfirmSubmitModal extends Modal {
     summary.createEl("p", {
       text: `You have answered ${this.info.answeredCount} of ${this.info.totalCount} questions.`,
     });
+
+    if (this.info.handwrittenPdfName) {
+      contentEl.createEl("p", {
+        text: `Free-text and flashcard answers you did not type are graded from ${this.info.handwrittenPdfName}.`,
+      });
+    }
 
     if (this.info.unansweredNumbers.length > 0) {
       const warn = contentEl.createDiv({ cls: "mse-alert mse-alert-warn" });

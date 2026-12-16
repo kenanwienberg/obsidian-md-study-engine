@@ -2,7 +2,9 @@ import {
   Component,
   ItemView,
   MarkdownRenderer,
+  type Menu,
   Notice,
+  Platform,
   setIcon,
   TFile,
   type ViewStateResult,
@@ -30,6 +32,9 @@ import {
   formatReviewNotice,
   gradeMcAnswers,
   isAnswered,
+  buildWorksheetMarkdown,
+  linkHandwrittenAnswers,
+  worksheetNotePath,
   writeSession,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
@@ -37,6 +42,7 @@ import { collectMistakeAnkiItems, weakQuestionIdsOfSession } from "../anki/ankiM
 import { ConfirmSubmitModal } from "./ConfirmSubmitModal";
 import { ExamClock } from "./examClock";
 import { showUnsavedAnswersNotice } from "./unsavedAnswersNotice";
+import { attachAnswerPreview } from "./answerPreview";
 
 export const VIEW_TYPE_EXAM = "md-study-engine-exam-view";
 
@@ -132,6 +138,8 @@ export class ExamView extends ItemView {
   private timerEl: HTMLElement | null = null;
   private overtimeBannerEl: HTMLElement | null = null;
   private progressCounterEl: HTMLElement | null = null;
+  private examHeaderEl: HTMLElement | null = null;
+  private handwritingStatusEl: HTMLElement | null = null;
   private progressFillEl: HTMLElement | null = null;
   private saveStatusEl: HTMLElement | null = null;
 
@@ -165,6 +173,35 @@ export class ExamView extends ItemView {
 
   getIcon(): string {
     return "graduation-cap";
+  }
+
+  /**
+   * On phones the header hides the abort (✕) and Save buttons to save space and avoid mistaps,
+   * so both live in the view's "⋯" menu there. Desktop and tablets keep the inline buttons.
+   */
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    const session = this.session;
+    const file = this.sessionFile;
+    if (!isPhoneLayout(this.contentEl) || !session || !file || session.status === "submitted") {
+      return;
+    }
+    menu.addItem((item) =>
+      item
+        .setTitle("Save answers now")
+        .setIcon("save")
+        .onClick(() => {
+          void this.flushSave("manual");
+        }),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("Abort exam (deletes this session)")
+        .setIcon("x")
+        .onClick(() => {
+          this.plugin.confirmAbortSession(file, session.quizTitle);
+        }),
+    );
   }
 
   getState(): ExamViewState {
@@ -203,6 +240,17 @@ export class ExamView extends ItemView {
         this.scheduleReviewRefresh();
       }
     };
+
+    // A filled-in handwritten PDF landing next to an in-progress session updates its status line.
+    const onPdfChange = (file: unknown, oldPath?: string): void => {
+      if (!(file instanceof TFile) && !oldPath) return;
+      const path = file instanceof TFile ? file.path : "";
+      if (!path.toLowerCase().endsWith(".pdf") && !oldPath?.toLowerCase().endsWith(".pdf")) return;
+      if (this.session?.status === "in_progress") this.updateHandwritingStatus();
+    };
+    this.registerEvent(this.app.vault.on("create", (file) => onPdfChange(file)));
+    this.registerEvent(this.app.vault.on("delete", (file) => onPdfChange(file, file.path)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => onPdfChange(file, oldPath)));
 
     this.registerEvent(this.app.vault.on("create", onVaultChange));
     this.registerEvent(this.app.vault.on("modify", onVaultChange));
@@ -433,7 +481,10 @@ export class ExamView extends ItemView {
     const btn = row.createEl("button", {
       text: `Push mistakes to Anki (${count})`,
       cls: "mse-btn-sm",
-      attr: { title: "Push missed, partial and unsure questions to Anki as flashcards" },
+      attr: {
+        title:
+          "Push missed, partial and unsure questions to Anki and make them due today (tag mse-mistake)",
+      },
     });
     btn.addEventListener("click", () => {
       btn.disabled = true;
@@ -441,7 +492,7 @@ export class ExamView extends ItemView {
         const entries = await this.plugin.vaultService.discoverAllQuizzes();
         const quizzes = entries.flatMap((e) => (e.quiz ? [e.quiz] : []));
         const items = collectMistakeAnkiItems(session, review, this.sourceQuestionsById, quizzes);
-        await this.plugin.pushItemsToAnki(items, "your mistakes");
+        await this.plugin.pushItemsToAnki(items, "your mistakes", { markDueToday: true });
       })().finally(() => {
         btn.disabled = false;
       });
@@ -586,9 +637,12 @@ export class ExamView extends ItemView {
     this.mcOptionInputs = new Map();
 
     const root = this.contentEl.createDiv({ cls: "mse-exam-root" });
+    // Phones get a compact exam layout (styles.css, "Phone exam layout"); desktop and tablets are unchanged.
+    root.toggleClass("mse-is-phone", isPhoneLayout(this.contentEl));
 
     // Sticky responsive top header (no side-panel overlap on narrow panes or mobile)
     const header = root.createDiv({ cls: "mse-exam-header" });
+    this.examHeaderEl = header;
     const headerTop = header.createDiv({ cls: "mse-exam-header-top" });
 
     const titleWrap = headerTop.createDiv({ cls: "mse-exam-header-title-wrap" });
@@ -616,7 +670,7 @@ export class ExamView extends ItemView {
 
     const saveBtn = controls.createEl("button", {
       text: "Save",
-      cls: "mse-btn-sm mse-btn-ghost",
+      cls: "mse-btn-sm mse-btn-ghost mse-save-btn",
       attr: { type: "button", title: "Save now (Cmd/Ctrl+S)" },
     });
     saveBtn.addEventListener("click", () => {
@@ -674,6 +728,8 @@ export class ExamView extends ItemView {
     });
     this.overtimeBannerEl.toggleClass("mse-hidden", !(session.overtimeS && session.overtimeS > 0));
 
+    this.renderHandwritingPanel(body, session);
+
     const sourcePath = this.getSourcePath();
 
     // Build each question card (NEVER renders solutionMd, rubricMd, explanationMd, reference, or answer.correct!)
@@ -711,8 +767,9 @@ export class ExamView extends ItemView {
       }
 
       const rightMeta = cardHeader.createDiv({ cls: "mse-question-meta-right mse-muted" });
-      rightMeta.createSpan({ text: `${formatNumber(answer.maxPoints)} pts · ` });
-      rightMeta.createEl("code", { text: answer.questionId });
+      rightMeta.createSpan({ text: `${formatNumber(answer.maxPoints)} pts` });
+      rightMeta.createSpan({ cls: "mse-question-id-sep", text: " · " });
+      rightMeta.createEl("code", { cls: "mse-question-id", text: answer.questionId });
 
       // Question Markdown body (rendered natively via Obsidian's MarkdownRenderer)
       const promptEl = card.createDiv({ cls: "mse-md-body markdown-rendered" });
@@ -790,6 +847,13 @@ export class ExamView extends ItemView {
           this.updateProgressUI();
           this.scheduleAutosave();
         });
+        attachAnswerPreview({
+          app: this.app,
+          parent: renderComp,
+          textarea,
+          container: card,
+          sourcePath,
+        });
       }
 
       // Optional per-question "Report question" disclosure
@@ -857,6 +921,109 @@ export class ExamView extends ItemView {
     this.setActiveQuestion(0);
     this.updateProgressUI();
     this.updateTimerUI();
+  }
+
+  /** "Write by hand": worksheet PDF button and whether the filled-in PDF has arrived. */
+  private renderHandwritingPanel(body: HTMLElement, session: Session): void {
+    const details = body.createEl("details", { cls: "mse-handwriting" });
+    details.createEl("summary", { text: "Write by hand (PDF worksheet)" });
+    details.createEl("p", {
+      cls: "mse-muted",
+      text: "Print this exam as a worksheet with answer boxes, write on paper or a tablet, then export the filled-in PDF into this session's folder with a file name that starts with the session ID. On submit, every free-text and flashcard answer you did not type is linked to that PDF, and the grading prompt tells your agent to read it.",
+    });
+    const row = details.createDiv({ cls: "mse-btn-row" });
+    const btn = row.createEl("button", {
+      cls: "mse-btn-sm mse-btn-with-icon",
+      attr: { type: "button", title: "Write a worksheet note and open Obsidian's Export to PDF" },
+    });
+    setIcon(btn.createSpan({ cls: "mse-btn-icon" }), "printer");
+    btn.createSpan({ text: "Create worksheet PDF" });
+    btn.addEventListener("click", () => {
+      btn.disabled = true;
+      void this.createWorksheet().finally(() => {
+        btn.disabled = false;
+      });
+    });
+    this.handwritingStatusEl = details.createDiv({ cls: "mse-handwriting-status" });
+    this.updateHandwritingStatus();
+    const worksheetExists =
+      this.sessionFile !== null &&
+      this.app.vault.getAbstractFileByPath(worksheetNotePath(this.sessionFile.path, session.sessionId)) !== null;
+    details.open = worksheetExists || this.findHandwrittenPdf() !== null;
+  }
+
+  private findHandwrittenPdf(): TFile | null {
+    if (!this.session || !this.sessionFile) return null;
+    return this.plugin.vaultService.findHandwrittenPdf(this.sessionFile.path, this.session.sessionId);
+  }
+
+  private updateHandwritingStatus(): void {
+    const el = this.handwritingStatusEl;
+    if (!el || !this.session || !this.sessionFile) return;
+    el.empty();
+    const pdf = this.findHandwrittenPdf();
+    if (pdf) {
+      el.addClass("is-found");
+      el.createSpan({ text: "Filled-in PDF found: " });
+      const link = el.createEl("a", { text: pdf.name, href: "#" });
+      link.addEventListener("click", (evt) => {
+        evt.preventDefault();
+        void this.app.workspace.getLeaf("tab").openFile(pdf);
+      });
+      el.createSpan({ text: ". It is linked to your unanswered free-text and flashcard questions when you submit." });
+      return;
+    }
+    el.removeClass("is-found");
+    const folder = this.sessionFile.parent?.path ?? "";
+    el.createSpan({ text: "No filled-in PDF yet. Save it to " });
+    el.createEl("code", { text: folder === "/" || folder === "" ? "(vault root)" : folder });
+    el.createSpan({ text: " as " });
+    el.createEl("code", { text: `${this.session.sessionId}….pdf` });
+    el.createSpan({ text: "." });
+  }
+
+  /** Write the worksheet note, open it and start Obsidian's own Export to PDF where it exists. */
+  private async createWorksheet(): Promise<void> {
+    if (!this.session || !this.sessionFile) return;
+    const markdown = buildWorksheetMarkdown(
+      this.session,
+      this.questionContexts.map((ctx) => ({
+        num: ctx.num,
+        type: ctx.answer.type,
+        maxPoints: ctx.answer.maxPoints,
+        questionId: ctx.answer.questionId,
+        promptMd: ctx.promptMd,
+        options: ctx.displayedOptions.map((o) => o.text),
+        isMulti: ctx.isMulti,
+      })),
+    );
+    let file: TFile;
+    try {
+      file = await this.plugin.vaultService.writeWorksheetNote(
+        this.sessionFile.path,
+        this.session.sessionId,
+        markdown,
+      );
+    } catch (err: unknown) {
+      new Notice(`Could not write the worksheet: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { active: true, state: { mode: "preview" } });
+    this.updateHandwritingStatus();
+    // Obsidian's built-in "Export to PDF" (desktop). Not part of the public API, so fall back gracefully.
+    const commands = (
+      this.app as unknown as {
+        commands?: { executeCommandById?: (id: string) => boolean };
+      }
+    ).commands;
+    const started = Platform.isDesktopApp && commands?.executeCommandById?.("workspace:export-pdf") === true;
+    new Notice(
+      started
+        ? "Worksheet ready. Export it as PDF, write your answers, then save the filled-in PDF into the session folder."
+        : "Worksheet note opened. Export it as PDF from the note menu (⋯ → Export to PDF), or print it.",
+      10000,
+    );
   }
 
   private handleMcSelectionChange(ctx: QuestionDisplayContext, optionsGroup: HTMLElement): void {
@@ -1100,6 +1267,11 @@ export class ExamView extends ItemView {
     if (this.saveStatusEl) {
       this.saveStatusEl.setText(text);
     }
+    // On phones the Save button is only shown when autosave could not write the note.
+    this.examHeaderEl?.toggleClass(
+      "has-save-problem",
+      text === "Save failed" || text.startsWith("Not saved"),
+    );
   }
 
   private openConfirmSubmit(): void {
@@ -1110,9 +1282,10 @@ export class ExamView extends ItemView {
 
     const unansweredNumbers: number[] = [];
     let answeredCount = 0;
+    const handwrittenPdf = this.findHandwrittenPdf();
 
     this.session.answers.forEach((answer, idx) => {
-      if (isAnswered(answer)) {
+      if (isAnswered(answer) || (handwrittenPdf !== null && answer.type !== "mc")) {
         answeredCount++;
       } else {
         unansweredNumbers.push(idx + 1);
@@ -1127,6 +1300,7 @@ export class ExamView extends ItemView {
         unansweredNumbers,
         elapsedSeconds: this.elapsedSeconds,
         overtimeSeconds: this.session.overtimeS ?? 0,
+        handwrittenPdfName: handwrittenPdf?.name ?? null,
       },
       () => {
         void this.submitExam();
@@ -1142,6 +1316,8 @@ export class ExamView extends ItemView {
     this.stopTimer();
     this.syncTimingOntoSession();
     const beforeSubmit = JSON.parse(JSON.stringify(this.session)) as Session;
+    const handwrittenPdf = this.findHandwrittenPdf();
+    const linkedCount = handwrittenPdf ? linkHandwrittenAnswers(this.session, handwrittenPdf.path) : 0;
     // The note only gets the answer key (MC letters, solutions, rubrics) now, at submission.
     const ungradable = applyAnswerKey(this.session, this.sourceQuestionsById);
     gradeMcAnswers(this.session);
@@ -1159,6 +1335,12 @@ export class ExamView extends ItemView {
     }
     this.refreshTabHeader();
     new Notice("Exam submitted! Multiple-choice questions have been auto-graded.");
+    if (handwrittenPdf && linkedCount > 0) {
+      new Notice(
+        `${linkedCount} answer${linkedCount === 1 ? "" : "s"} linked to ${handwrittenPdf.name}. The grading prompt tells your agent to read it.`,
+        8000,
+      );
+    }
     if (ungradable.length > 0) {
       new Notice(
         `${ungradable.length} multiple-choice question${ungradable.length === 1 ? " was" : "s were"} not auto-graded: the source question could not be found in the vault (${ungradable.join(", ")}).`,
@@ -1576,7 +1758,9 @@ export class ExamView extends ItemView {
         card.createEl("h4", { cls: "mse-sublabel", text: "Your answer" });
         const answerBox = card.createDiv({ cls: "mse-answer-box" });
         if (answer.answerText && answer.answerText.trim() !== "") {
-          answerBox.setText(answer.answerText);
+          // Rendered like the rest of the results, so LaTeX and lists in the answer show properly.
+          answerBox.addClass("mse-md-body", "markdown-rendered");
+          await MarkdownRenderer.render(this.app, answer.answerText, answerBox, sourcePath, renderComp);
         } else {
           answerBox.addClass("mse-muted");
           answerBox.setText("(no answer)");
@@ -1701,4 +1885,9 @@ export class ExamView extends ItemView {
       }
     }
   }
+}
+
+/** Phone layout: Obsidian mobile on a phone, or desktop with app.emulateMobile(true) in a narrow window. */
+function isPhoneLayout(el: HTMLElement): boolean {
+  return Platform.isPhone || el.ownerDocument.body.classList.contains("is-phone");
 }

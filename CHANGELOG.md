@@ -4,6 +4,32 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Practice like the real exam: full-length mock exams from the exam note, handwritten answers via a printable worksheet, LaTeX in answers, a compact exam view on phones, one prompt for all ungraded exams, a standalone validator for agents and one consistent scoring rule.
+
+### Added
+- Full-length mock exam per subject: **Mock exam (N min)** on the subject card reads the exam length from the exam note (`exam_minutes`, `dauer_min` or an `exam_time` range) and draws that many points with the real time limit, split by course part weights.
+- `exam_time` accepts a range such as `09:00–11:00` (the start is shown in the tooltip).
+- Standalone validator `validate.cjs` in the shared study folder: agents check quizzes and reviews with `--strict --json` and query `pending-reviews` and `profile` read-only. Added only by "Initialize agent files"; unmodified plugin copies update automatically on load.
+- Study Hub shows the validator status and copies its path on click.
+- Answers with LaTeX (`$…$`, `$$…$$`) show a live rendered preview below the answer field, so proofs and calculations can be checked while typing.
+- Write by hand: an in-progress exam can create a printable worksheet (questions, MC tick boxes, large answer boxes; free-text questions get their own page) through Obsidian's Export to PDF. Save the filled-in PDF next to the session with a name starting with the session ID; on submit, untyped free-text and flashcard answers link to it, and the grading prompts tell the agent to read only that PDF and skip MC pages.
+- Compact exam view on phones: a slimmer header, with abort and Save moved into the view's `⋯` menu.
+- Study Hub shows how many submitted exams still have ungraded answers ("Grade N pending") and copies one prompt that grades them all, including exams older than the six results listed.
+
+### Changed
+- The results view renders your free-text and flashcard answers as Markdown, so LaTeX, lists and code show the way you wrote them.
+- One scoring rule for Hub, note banner and results view. A session shows a percentage only once every answer is graded.
+- Blank flashcards score zero in exam mode and count as mistakes. In practice mode they are skipped and excluded from the maximum.
+- MC answers without a recorded result are shown as unresolved instead of wrong.
+- README explains the Anki Desktop and AnkiConnect requirements.
+- Anki settings and README explain that only cards with an `mse-id:` tag are recognized and updated, and how to avoid duplicates of cards imported by hand.
+- **Push mistakes to Anki** now tags the pushed notes `mse-mistake` and makes their cards due today, so they show up right away even if the set was pushed before. Normal set pushes never reschedule.
+- The manual Anki export prompt adds the `mse-id:<question_id>` tag, so a later AnkiConnect push updates these cards instead of duplicating them.
+- Development moves to the `dev` branch: every merge there publishes a beta for BRAT, `main` only receives stable releases.
+- CI and release workflows use Node 24 versions of their actions (`actions/checkout@v7`, `actions/setup-node@v7`, `softprops/action-gh-release@v3`).
+
 ### Fixed
 - Open results tabs now refresh scores and feedback when an agent edits an existing review.
 

@@ -283,9 +283,63 @@ export function buildAnkiExportPrompt(paths: StudyPaths): string {
   return [
     `Read \`${paths.formatFile}\` first. Then export the quiz note (set) I name to a plain-text file that Anki (2.1.54 or newer) can import via *File → Import*. Ask me which set (or which subject folder) to export if I haven't said so yet. Do not modify the quiz note itself.`,
     "Save the export next to the subject's `quizzes/` folder as `<subject-folder>/exports/<quiz_id>-anki.txt` (UTF-8). Start the file with exactly these header lines:\n```\n#separator:tab\n#html:true\n#notetype:Basic\n#deck:<Subject>::<quiz title>\n#guid column:1\n#tags column:4\n```",
-    "Then write one line per question with four tab-separated columns: (1) the `question_id` as GUID, so re-importing updates existing cards instead of duplicating them; (2) Front: the `### Question` text, and for `mc` also the options as a list; (3) Back: the `### Solution` (for `mc`: the correct options), followed by the `### Explanation` if present and the `reference` if present; (4) tags: the question's and quiz's tags separated by spaces, plus `md-study-engine`.",
+    "Then write one line per question with four tab-separated columns: (1) the `question_id` as GUID, so re-importing updates existing cards instead of duplicating them; (2) Front: the `### Question` text, and for `mc` also the options as a list; (3) Back: the `### Solution` (for `mc`: the correct options), followed by the `### Explanation` if present and the `reference` if present; (4) tags: the question's and quiz's tags separated by spaces, plus `md-study-engine` and `mse-id:<question_id>` (this tag lets a later push through AnkiConnect find and update these cards instead of adding duplicates).",
     "Field rules: convert Markdown to simple HTML (`<br>` for line breaks, `<b>`, `<i>`, `<ul><li>`, `<code>`), escape literal `&`, `<`, `>` as `&amp;`, `&lt;`, `&gt;`, never put a raw tab or line break inside a field, and wrap a field in double quotes (doubling inner quotes) if it contains a double quote. Convert LaTeX `$…$` to `\\(…\\)` and `$$…$$` to `\\[…\\]`. Replace `[[Wikilinks]]` with their plain display text and leave out embedded images.",
     "Finally tell me the file path and how many cards it contains.",
+  ].join("\n\n");
+}
+
+const GRADING_RULES: readonly string[] = [
+  "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
+  "Blank cards need no grading. Count them as zero in exam mode and exclude them from the maximum in practice mode. If an MC result is missing, flag it for source review and omit Overall points.",
+  "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags from this session in trailing backticks (e.g. `` `tls` `csrf` ``).",
+];
+
+/** How to grade answers that were written by hand in a PDF, kept short to save tokens. */
+export function handwrittenGradingNote(pdfPaths: readonly string[]): string {
+  const files = pdfPaths.map((p) => `\`${p}\``).join(", ");
+  return [
+    `Handwritten answers: free-text and flashcard answers marked \`_(handwritten)_\` are written in ${files}.`,
+    "Read that PDF for them; each answer sits under its \"Question N\" heading (same numbering as the session).",
+    "Skip multiple-choice pages (the plugin already graded them) and do not open lecture slides or other PDFs unless a rubric point cannot be judged otherwise.",
+    "Quote what you read where it matters for the points, and say so in the feedback if handwriting is illegible instead of guessing.",
+  ].join(" ");
+}
+
+/** One submitted session that still needs grading, with the review file the agent should write. */
+export interface PendingGradingTarget {
+  readonly sessionFilePath: string;
+  readonly reviewFilePath: string;
+  /** The review already exists and only some answers are missing. */
+  readonly reviewExists: boolean;
+  /** PDFs with handwritten answers of this session, if any. */
+  readonly handwrittenPdfPaths?: readonly string[];
+}
+
+/** Build one prompt that grades every listed session that still has ungraded answers. */
+export function buildGradeAllPendingPrompt(
+  targets: readonly PendingGradingTarget[],
+  paths: StudyPaths,
+): string {
+  const list = targets
+    .map(
+      (t) =>
+        `- \`${t.sessionFilePath}\` → \`${t.reviewFilePath}\`${t.reviewExists ? " (review exists: add only the missing entries, keep the rest)" : ""}${t.handwrittenPdfPaths && t.handwrittenPdfPaths.length > 0 ? ` (handwritten: ${t.handwrittenPdfPaths.map((p) => `\`${p}\``).join(", ")})` : ""}`,
+    )
+    .join("\n");
+  return [
+    `Read \`${paths.formatFile}\` first. These submitted sessions still have ungraded answers. Grade them one after another (session → review file):`,
+    list,
+    "For each session also read prior reviews or mistake-log notes for its subject to spot recurring weaknesses. Never edit sessions.",
+    ...(targets.some((t) => (t.handwrittenPdfPaths?.length ?? 0) > 0)
+      ? [
+          "Handwritten answers: answers marked `_(handwritten)_` are written in the PDF listed with their session. Read only that PDF for them, under its \"Question N\" headings; skip multiple-choice pages and do not open lecture slides unless a rubric point cannot be judged otherwise. Say so if handwriting is illegible instead of guessing.",
+        ]
+      : []),
+    ...GRADING_RULES,
+    "Write each review in `exam: review` (`format: 1`) format to the path given above.",
+    validationPrompt(paths.formatFile, "<each review file>"),
+    "Finally list which reviews you wrote and anything you could not grade.",
   ].join("\n\n");
 }
 
@@ -295,14 +349,14 @@ export function buildGradingPrompt(
   sessionFilePath: string,
   paths: StudyPaths,
   reviewsDirOverride?: string,
+  handwrittenPdfPaths: readonly string[] = [],
 ): string {
   const targetReviewsDir = reviewsDirOverride ?? paths.reviewsDir;
   const reviewPath = joinVaultPath(targetReviewsDir, `${sessionId}.md`);
   return [
     `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews or mistake-log notes for this subject to spot recurring weaknesses).`,
-    "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
-    "Blank cards need no grading. Count them as zero in exam mode and exclude them from the maximum in practice mode. If an MC result is missing, flag it for source review and omit Overall points.",
-    "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags from this session in trailing backticks (e.g. `` `tls` `csrf` ``).",
+    ...(handwrittenPdfPaths.length > 0 ? [handwrittenGradingNote(handwrittenPdfPaths)] : []),
+    ...GRADING_RULES,
     `Write the completed review in \`exam: review\` (\`format: 1\`) format to \`${reviewPath}\`.`,
     validationPrompt(paths.formatFile, reviewPath),
   ].join("\n\n");
@@ -485,7 +539,7 @@ Sessions are generated and updated exclusively by the Obsidian plugin (**never e
 - **Per-answer sections (\`## <answer_id>\`, e.g. \`2026-12-16_1803_web-sec-01#002\`):**
   - Properties: \`question_id\`, \`type\` (\`mc\` | \`free\` | \`card\`), \`tags\`, \`max_points\`, optional \`reference\`, \`duration_s\`; for \`mc\`: \`selected\`, \`correct\`, \`result\` (\`correct\` | \`incorrect\`; missing if the source question could not be found to grade it), optional \`guessed: yes\`.
   - \`### Question\`: snapshot of the question prompt (for \`mc\`, options are listed in canonical \`A..I\` order).
-  - \`### Answer\` (for \`free\` and \`card\`): the student's response encoded losslessly as a Markdown blockquote (\`> ...\`), or \`> _(no answer)_\` if left blank.
+  - \`### Answer\` (for \`free\` and \`card\`): the student's response encoded losslessly as a Markdown blockquote (\`> ...\`), or \`> _(no answer)_\` if left blank. A handwritten answer reads \`> _(handwritten)_ [[<pdf path>|<name>]] · Question N\`: grade it from that page of the linked PDF.
   - \`### Reference Solution\` & optional \`### Grading Rubric\`: copied from the source quiz so an AI agent can grade the session self-contained.
   - **Answer key only after submission:** while \`status: in_progress\`, the note has no \`correct\`, \`### Reference Solution\` or \`### Grading Rubric\` (so the open note can't spoil the exam). The plugin copies them from the source quiz when the session is submitted. Older in-progress sessions that already contain them stay valid.
 - **Trailing sections:** optional \`## Reported Questions\` (learner flags for unclear/broken prompts) and \`## Summary\` (MC auto-grade tally and count of open answers awaiting review).

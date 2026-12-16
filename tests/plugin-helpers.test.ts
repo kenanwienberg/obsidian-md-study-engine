@@ -216,7 +216,33 @@ describe("buildAnkiExportPrompt", () => {
     expect(prompt).toContain("#separator:tab");
     expect(prompt).toContain("#guid column:1");
     expect(prompt).toContain("#tags column:4");
+    expect(prompt).toContain("mse-id:<question_id>");
     expect(prompt).toContain("\\(…\\)");
     expect(prompt).toContain("md-study-engine/FORMAT.md");
+  });
+});
+
+describe("buildGradeAllPendingPrompt", () => {
+  it("lists every session with its review path and keeps the grading rules", async () => {
+    const { buildGradeAllPendingPrompt, buildGradingPrompt } = await import("../src/templates/agentFiles");
+    const paths = {
+      studyFolder: "study", quizzesDir: "study/quizzes", sessionsDir: "study/sessions",
+      reviewsDir: "study/reviews", formatFile: "study/FORMAT.md", agentsFile: "study/AGENTS.md",
+      isLegacy: false,
+    };
+    const all = buildGradeAllPendingPrompt(
+      [
+        { sessionFilePath: "VWL/sessions/a.md", reviewFilePath: "VWL/reviews/a.md", reviewExists: false },
+        { sessionFilePath: "Recht/sessions/b.md", reviewFilePath: "Recht/reviews/b.md", reviewExists: true },
+      ],
+      paths,
+    );
+    expect(all).toContain("- `VWL/sessions/a.md` → `VWL/reviews/a.md`\n");
+    expect(all).toContain("- `Recht/sessions/b.md` → `Recht/reviews/b.md` (review exists");
+    expect(all).toContain("## Recommendations");
+    expect(all).toContain("study/validate.cjs");
+    const single = buildGradingPrompt("a", "VWL/sessions/a.md", paths, "VWL/reviews");
+    expect(single).toContain("## Recommendations");
+    expect(single).toContain("`VWL/reviews/a.md`");
   });
 });

@@ -15,6 +15,7 @@ import {
 } from "./anki/ankiStats";
 import {
   groupBySubject,
+  handwrittenPdfsOfSession,
   isInArchivedSubject,
   type Quiz,
   sanitizeExamDateOverrides,
@@ -367,7 +368,11 @@ export default class MdStudyEnginePlugin extends Plugin {
     await this.pushItemsToAnki(items, `"${subjectName}"`);
   }
 
-  async pushItemsToAnki(items: AnkiPushItem[], label: string): Promise<void> {
+  async pushItemsToAnki(
+    items: AnkiPushItem[],
+    label: string,
+    extra: { markDueToday?: boolean } = {},
+  ): Promise<void> {
     if (items.length === 0) {
       new Notice("Nothing to push to Anki.");
       return;
@@ -378,6 +383,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       const result = await pushToAnki(client, items, {
         rootDeck: this.settings.ankiRootDeck,
         autoSync: this.settings.ankiAutoSync,
+        markDueToday: extra.markDueToday ?? false,
       });
       progress.hide();
       new Notice(formatAnkiPushSummary(label, result), 8000);
@@ -762,10 +768,31 @@ export default class MdStudyEnginePlugin extends Plugin {
     return { status: "issues", quizCount: entries.length, issueCount: issueGroups.length };
   }
 
+  /**
+   * PDFs with handwritten answers of a session: the ones its answers link to, or else a PDF
+   * named after the session next to its note (e.g. exported after submitting).
+   */
+  async handwrittenPdfsForSession(sessionId: string, sessionFilePath: string): Promise<string[]> {
+    const file = this.app.vault.getAbstractFileByPath(sessionFilePath);
+    if (file instanceof TFile) {
+      const { session } = await this.vaultService.loadSessionFile(file);
+      const linked = session ? handwrittenPdfsOfSession(session) : [];
+      if (linked.length > 0) return linked;
+    }
+    const found = this.vaultService.findHandwrittenPdf(sessionFilePath, sessionId);
+    return found ? [found.path] : [];
+  }
+
   async copyGradingPromptForSession(sessionId: string, sessionFilePath: string): Promise<void> {
     const paths = this.vaultService.getStudyPaths();
     const reviewsDir = this.vaultService.getReviewsDirForSession(sessionFilePath);
-    const prompt = buildGradingPrompt(sessionId, sessionFilePath, paths, reviewsDir);
+    const prompt = buildGradingPrompt(
+      sessionId,
+      sessionFilePath,
+      paths,
+      reviewsDir,
+      await this.handwrittenPdfsForSession(sessionId, sessionFilePath),
+    );
     await navigator.clipboard.writeText(prompt);
     new Notice("Agent grading prompt copied to clipboard.");
   }

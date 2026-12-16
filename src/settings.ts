@@ -254,7 +254,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
           {
             name: "Send questions to Anki",
             desc: Platform.isDesktopApp
-              ? "Lets you push questions as flashcards through the AnkiConnect add-on. Anki must be running."
+              ? "Lets you push questions as flashcards through the AnkiConnect add-on. Anki must be running. Cards are recognized by their mse-id tag, so later pushes update them instead of adding duplicates. Cards you imported yourself without that tag are not recognized."
               : "Only available in the desktop app.",
             build: (setting) => {
               setting.addToggle((toggle) =>
@@ -287,7 +287,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
           },
           {
             name: "Root deck",
-            desc: "Optional parent deck. Decks are created as root deck, subject, then set title.",
+            desc: "Optional parent deck. Decks are created as root deck, subject, then set title. Changing it later moves cards that were already pushed, without duplicating them.",
             build: (setting) => {
               setting.addText((text) =>
                 text

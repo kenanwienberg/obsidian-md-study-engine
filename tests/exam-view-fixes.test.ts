@@ -9,6 +9,8 @@ vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./mocks/obsidian")>();
 
   class Component {
+    register(): void {}
+    registerDomEvent(): void {}
     addChild<T>(child: T): T {
       return child;
     }
@@ -185,6 +187,7 @@ function createExamViewHarness(
         questionsById: opts.sources ?? new Map<string, Question>(),
       })),
       findReviewForSession: vi.fn(async (): Promise<ReviewLookupResult | null> => null),
+      findHandwrittenPdf: vi.fn((): TFile | null => null),
       saveSessionFile,
     },
     refreshActiveBanner: vi.fn(),
@@ -604,5 +607,35 @@ describe("summary grading states", () => {
     expect(view.contentEl.textContent).toContain("Unresolved MC (1)");
     expect(view.contentEl.textContent).not.toContain("Your choice · Wrong");
     expect(view.contentEl.querySelector(".mse-summary-header")?.textContent).not.toContain("%");
+  });
+});
+
+describe("ExamView handwritten answers", () => {
+  it("offers the worksheet, shows the found PDF and links untyped answers to it on submit", async () => {
+    const session = makeMcSession(0, 3, "in_progress");
+    Object.assign(session.answers[1]!, { type: "free", answerText: null, selected: [], correct: [] });
+    Object.assign(session.answers[2]!, { type: "card", answerText: "typed", selected: [], correct: [] });
+    const { view, plugin, saveSessionFile } = createExamViewHarness(session);
+    const pdf = Object.assign(new TFile(), {
+      path: `sessions/${session.sessionId} worksheet.pdf`,
+      name: `${session.sessionId} worksheet.pdf`,
+      extension: "pdf",
+    });
+
+    await view.loadSessionByPath("sessions/mc-only.md");
+    const panel = view.contentEl.querySelector(".mse-handwriting");
+    expect(panel?.textContent).toContain("Create worksheet PDF");
+    expect(panel?.querySelector(".mse-handwriting-status")?.textContent).toContain("No filled-in PDF yet");
+
+    plugin.vaultService.findHandwrittenPdf.mockReturnValue(pdf);
+    await view.loadSessionByPath("sessions/mc-only.md");
+    expect(view.contentEl.querySelector(".mse-handwriting-status")?.textContent).toContain(pdf.name);
+
+    await (view as unknown as ExamViewInternals).submitExam();
+    const saved = saveSessionFile.mock.calls.at(-1)![1];
+    expect(saved.answers[0]!.answerText).toBeNull();
+    expect(saved.answers[1]!.answerText).toBe(`_(handwritten)_ [[${pdf.path}|${pdf.name}]] · Question 2`);
+    expect(saved.answers[2]!.answerText).toBe("typed");
+    expect(notices).toContain(`1 answer linked to ${pdf.name}. The grading prompt tells your agent to read it.`);
   });
 });

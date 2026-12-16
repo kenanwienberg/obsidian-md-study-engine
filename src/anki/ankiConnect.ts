@@ -112,7 +112,16 @@ export interface AnkiPushItem {
 export interface AnkiPushOptions {
   readonly rootDeck: string;
   readonly autoSync: boolean;
+  /**
+   * Mistake push: tag the pushed notes with `ANKI_MISTAKE_TAG` and make their cards due today,
+   * so they show up in Anki right away instead of waiting behind the deck's new-card limit
+   * or their next review date.
+   */
+  readonly markDueToday?: boolean;
 }
+
+/** Tag added to notes pushed from "Push mistakes to Anki" (search `tag:mse-mistake` in Anki). */
+export const ANKI_MISTAKE_TAG = "mse-mistake";
 
 export interface AnkiPushFailure {
   readonly questionId: string;
@@ -130,6 +139,10 @@ export interface AnkiPushResult {
   /** `null` when sync was not requested. */
   readonly synced: boolean | null;
   readonly syncError: string | null;
+  /** Cards made due today (`markDueToday`); 0 otherwise. */
+  readonly dueToday: number;
+  /** Why making the cards due failed, e.g. an AnkiConnect version without `setDueDate`. */
+  readonly dueError: string | null;
 }
 
 interface NoteInfo {
@@ -268,13 +281,15 @@ export async function pushToAnki(
     }
   }
   const moves = new Map<string, number[]>();
+  /** Notes that were added or are up to date now, for `markDueToday`. */
+  const pushedNoteIds: number[] = [];
 
   for (const [questionId, { card, deck }] of planned) {
     const fields = { Front: card.frontHtml, Back: card.backHtml };
     const note = existing.get(questionId);
     try {
       if (!note) {
-        await client.invoke("addNote", {
+        const noteId = await client.invoke<number | null>("addNote", {
           note: {
             deckName: deck,
             modelName: ANKI_MODEL_NAME,
@@ -283,6 +298,7 @@ export async function pushToAnki(
             options: { allowDuplicate: false, duplicateScope: "deck" },
           },
         });
+        if (typeof noteId === "number") pushedNoteIds.push(noteId);
         added++;
         continue;
       }
@@ -305,6 +321,7 @@ export async function pushToAnki(
         moves.set(deck, [...(moves.get(deck) ?? []), ...toMove]);
         moved++;
       }
+      pushedNoteIds.push(note.noteId);
       if (changed || missingTags.length > 0 || toMove.length > 0) {
         updated++;
       } else {
@@ -319,6 +336,24 @@ export async function pushToAnki(
     await client.invoke("changeDeck", { cards, deck });
   }
 
+  let dueToday = 0;
+  let dueError: string | null = null;
+  if (options.markDueToday && pushedNoteIds.length > 0) {
+    try {
+      await client.invoke("addTags", { notes: pushedNoteIds, tags: ANKI_MISTAKE_TAG });
+      const cards = await client.invoke<number[]>("findCards", {
+        query: `nid:${pushedNoteIds.join(",")}`,
+      });
+      if (cards.length > 0) {
+        // "0" = due today. Works for new cards too (they become review cards due today).
+        await client.invoke("setDueDate", { cards, days: "0" });
+      }
+      dueToday = cards.length;
+    } catch (err: unknown) {
+      dueError = errorMessage(err);
+    }
+  }
+
   let synced: boolean | null = null;
   let syncError: string | null = null;
   if (options.autoSync) {
@@ -331,7 +366,7 @@ export async function pushToAnki(
     }
   }
 
-  return { added, updated, unchanged, moved, failed, decks, synced, syncError };
+  return { added, updated, unchanged, moved, failed, decks, synced, syncError, dueToday, dueError };
 }
 
 /** One-line result for a notice, e.g. `Pushed "Title" to Anki: 12 added, 6 updated (synced).` */
@@ -340,6 +375,11 @@ export function formatAnkiPushSummary(label: string, result: AnkiPushResult): st
   if (result.unchanged > 0) counts.push(`${result.unchanged} unchanged`);
   if (result.failed.length > 0) counts.push(`${result.failed.length} failed`);
   let text = `Pushed ${label} to Anki: ${counts.join(", ")}`;
+  if (result.dueToday > 0) {
+    text += `. ${result.dueToday} card${result.dueToday === 1 ? " is" : "s are"} due today (tag ${ANKI_MISTAKE_TAG})`;
+  } else if (result.dueError) {
+    text += `. Could not make the cards due today (${result.dueError}); update the AnkiConnect add-on`;
+  }
   if (result.synced === true) {
     text += " (synced).";
   } else if (result.synced === false) {

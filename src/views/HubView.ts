@@ -3,6 +3,7 @@ import {
   type AnkiSnapshot,
   type AttemptOutcome,
   computeCoverage,
+  assignQuizzesToParts,
   computePartCoverage,
   computeReadiness,
   computeRecentActivity,
@@ -37,6 +38,7 @@ import {
   resolveExamDate,
   type SubjectGroup,
   type WeakTopicTag,
+  handwrittenPdfsOfSession,
 } from "../formats";
 import {
   collectExamDateCandidatesBySubject,
@@ -44,9 +46,16 @@ import {
   discoverExamDateSubjectFolders,
   readAnkiSnapshot,
   readExamNoteParts,
+  readExamMinutes,
 } from "../hub/subjectSignals";
+import type { CustomExamPreset, FullLengthPreset } from "./CustomExamModal";
 import type MdStudyEnginePlugin from "../main";
-import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
+import {
+  buildAnkiExportPrompt,
+  buildFirstQuizPrompt,
+  buildGradeAllPendingPrompt,
+  joinVaultPath,
+} from "../templates/agentFiles";
 import type {
   QuizFileEntry,
   SessionFileEntry,
@@ -112,6 +121,8 @@ interface DashboardModule extends DashboardSortKey {
   readonly weakTags: readonly WeakTopicTag[];
   /** Coverage per course part; empty for single-part modules. */
   readonly parts: readonly PartCoverage[];
+  /** Mock exam as long as the real one, when the exam note gives its length. */
+  readonly fullLength: FullLengthPreset | null;
 }
 
 export class HubView extends ItemView {
@@ -285,11 +296,12 @@ export class HubView extends ItemView {
   async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
     const archivedResultIds = new Set(this.plugin.settings.archivedSessionIds);
-    const [quizzes, inProgress, recentSubmitted, archivedResults, history, status] = await Promise.all([
+    const [quizzes, inProgress, activeSubmitted, archivedResults, history, status] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
+      // All active results, newest first: the list shows six, the grading hint counts them all.
       this.plugin.vaultService.discoverRecentSubmittedSessions(
-        6,
+        Number.POSITIVE_INFINITY,
         (session) => !archivedResultIds.has(session.sessionId),
       ),
       archivedResultIds.size > 0
@@ -758,8 +770,9 @@ export class HubView extends ItemView {
     this.renderQuizList();
 
     // Section: Recent Submitted Results & Reviews
+    const recentSubmitted = activeSubmitted.slice(0, 6);
     if (recentSubmitted.length > 0 || archivedResults.length > 0) {
-      this.renderRecentResultsSection(container, recentSubmitted, archivedResults);
+      this.renderRecentResultsSection(container, recentSubmitted, archivedResults, activeSubmitted);
     }
 
     this.contentEl.scrollTop = scrollTop;
@@ -770,16 +783,65 @@ export class HubView extends ItemView {
     }
   }
 
+  /**
+   * Submitted exams whose free-text answers were never graded don't count for mistakes or
+   * readiness. Show how many there are and copy one prompt that grades them all.
+   */
+  private renderPendingGrading(
+    head: HTMLElement,
+    entries: readonly SubmittedSessionSummaryEntry[],
+  ): void {
+    const pending = entries.filter((e) => e.score.pendingAnswerIds.length > 0);
+    if (pending.length === 0) return;
+    const text = `Grade ${pending.length} pending`;
+    const control = this.createIconButton(head, {
+      icon: "copy",
+      text,
+      cls: "mse-btn-sm mse-hub-pending-grading",
+      title: `${pending.length} submitted exam${pending.length === 1 ? " has" : "s have"} ungraded answers. Copy one prompt for your agent to grade them all`,
+    });
+    control.btn.addEventListener("click", () => {
+      void (async () => {
+        const targets = pending.map((e) => ({
+          sessionFilePath: e.file.path,
+          reviewFilePath:
+            e.reviewFile?.path ??
+            joinVaultPath(
+              this.plugin.vaultService.getReviewsDirForSession(e.file.path),
+              `${e.session.sessionId}.md`,
+            ),
+          reviewExists: e.reviewFile !== null,
+          handwrittenPdfPaths: handwrittenPdfsOfSession(e.session),
+        }));
+        const prompt = buildGradeAllPendingPrompt(
+          targets,
+          this.plugin.vaultService.getStudyPaths(),
+        );
+        await navigator.clipboard.writeText(prompt);
+        new Notice(`Grading prompt for ${pending.length} exam${pending.length === 1 ? "" : "s"} copied.`);
+        this.flashButtonFeedback(control, {
+          originalIcon: "copy",
+          originalText: text,
+          feedbackIcon: "check",
+          feedbackText: "Copied to clipboard",
+          variant: "ok",
+        });
+      })();
+    });
+  }
+
   private renderRecentResultsSection(
     container: HTMLElement,
     entries: readonly SubmittedSessionSummaryEntry[],
     archivedEntries: readonly SubmittedSessionSummaryEntry[] = [],
+    allActiveEntries: readonly SubmittedSessionSummaryEntry[] = entries,
   ): void {
     const section = container.createDiv({ cls: "mse-hub-section" });
     const head = section.createDiv({ cls: "mse-hub-section-head" });
     const titleWrap = head.createDiv({ cls: "mse-hub-section-title-wrap" });
     titleWrap.createEl("h2", { cls: "mse-hub-section-title", text: "Recent results & reviews" });
     titleWrap.createSpan({ cls: "mse-badge", text: String(entries.length) });
+    this.renderPendingGrading(head, allActiveEntries);
 
     const list = section.createDiv({ cls: "mse-hub-cards" });
     for (const item of entries) {
@@ -1094,15 +1156,34 @@ export class HubView extends ItemView {
       const readiness = computeReadiness(signal, anki, now);
       // `parts:` live on the exam note, even when a manual date overrides its exam_date.
       const examNotePath = examDate.notePath ?? pickExamDate(examCandidates, now)?.path ?? null;
-      const parts = computePartCoverage({
+      const partInput = {
         moduleFolder: group.folder,
         quizzes: validQuizzes,
-        practicedIds: this.practicedQuestionIds,
-        latestOutcomes: this.latestOutcomes,
         examNoteParts: examNotePath ? readExamNoteParts(this.app, examNotePath) : [],
         // The vault root has no module subfolders, only other subjects.
         contentSubfolders: group.folder ? collectSubjectContentSubfolders(this.app, group.folder) : [],
+      };
+      const parts = computePartCoverage({
+        ...partInput,
+        practicedIds: this.practicedQuestionIds,
+        latestOutcomes: this.latestOutcomes,
       });
+      const examMinutes = examNotePath ? readExamMinutes(this.app, examNotePath) : null;
+      let fullLength: FullLengthPreset | null = null;
+      if (examMinutes !== null) {
+        const assigned = assignQuizzesToParts(partInput);
+        const partByQuizId = new Map<string, string>();
+        for (const [quizId, index] of assigned.partIndexByQuizId) {
+          const part = assigned.parts[index];
+          if (part) partByQuizId.set(quizId, part.name);
+        }
+        fullLength = {
+          minutes: examMinutes,
+          subjectName: group.name,
+          partByQuizId,
+          parts: assigned.parts.map((p) => ({ name: p.name, weight: p.weight ?? null })),
+        };
+      }
       return {
         key: group.key,
         group,
@@ -1124,6 +1205,7 @@ export class HubView extends ItemView {
           3,
         ),
         parts,
+        fullLength,
       };
     });
     return modules.sort(compareDashboardModules);
@@ -1258,7 +1340,7 @@ export class HubView extends ItemView {
     const addAction = (
       text: string,
       title: string,
-      preset: { onlyUnpracticed?: boolean; onlyMistakes?: boolean },
+      preset: Omit<CustomExamPreset, "subjectKey">,
       opts: { tinted?: boolean; disabled?: boolean } = {},
     ): void => {
       const btn = actions.createEl("button", {
@@ -1273,6 +1355,14 @@ export class HubView extends ItemView {
     };
     if (module.validCount > 0) {
       addAction("Mixed exam", `Mixed exam across all sets of ${group.name}`, {}, { tinted: true });
+      if (module.fullLength) {
+        const { minutes } = module.fullLength;
+        addAction(
+          `Mock exam (${minutes} min)`,
+          `A mock exam as long as the real one: ${minutes} min, ${minutes} pts (1 pt = 1 min), split by course part as in the exam note`,
+          { fullLength: module.fullLength },
+        );
+      }
       if (signal.weak > 0) {
         addAction(
           `Repeat mistakes (${signal.weak})`,

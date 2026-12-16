@@ -1913,10 +1913,64 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     box-shadow var(--mse-dur-fast) var(--mse-ease);
 }
 
+/* Live preview under an answer that contains LaTeX ($…$). */
+.mse-answer-preview {
+  margin-top: var(--mse-space-2);
+  padding: 10px 14px;
+  border-radius: var(--mse-radius-md);
+  border: 1px dashed var(--mse-hairline);
+  background-color: var(--mse-surface-elevated);
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.mse-answer-preview-body > :first-child,
+.mse-answer-box.markdown-rendered > :first-child {
+  margin-top: 0;
+}
+
+.mse-answer-preview-body > :last-child,
+.mse-answer-box.markdown-rendered > :last-child {
+  margin-bottom: 0;
+}
+
+.mse-answer-box.markdown-rendered {
+  white-space: normal;
+  overflow-x: auto;
+}
+
 .mse-answer-textarea:focus {
   outline: none;
   border-color: var(--mse-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--mse-accent) 20%, transparent);
+}
+
+/* Write by hand (worksheet PDF) */
+.mse-handwriting {
+  margin-bottom: var(--mse-space-4);
+  padding: var(--mse-space-2) var(--mse-space-3);
+  border: 1px solid var(--mse-hairline);
+  border-radius: 8px;
+  font-size: var(--font-ui-small);
+}
+
+.mse-handwriting summary {
+  color: var(--mse-label-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.mse-handwriting p {
+  margin: var(--mse-space-2) 0;
+}
+
+.mse-handwriting-status {
+  margin-top: var(--mse-space-2);
+  color: var(--mse-label-secondary);
+}
+
+.mse-handwriting-status.is-found {
+  color: var(--text-success);
 }
 
 /* Report Disclosure */
@@ -2580,6 +2634,86 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   .mse-keycap {
     display: none;
   }
+}
+
+/* ==========================================================================
+   Phone exam layout (.mse-is-phone is set by ExamView on phones only)
+   Compact header: Obsidian's view title already names the exam, abort and
+   Save move into the "⋯" view menu, internal question ids are hidden.
+   ========================================================================== */
+
+.mse-exam-root.mse-is-phone .mse-exam-header {
+  padding: 8px var(--mse-space-4) 8px;
+}
+
+.mse-exam-root.mse-is-phone .mse-exam-header-top {
+  flex-wrap: nowrap;
+  gap: var(--mse-space-2);
+}
+
+.mse-exam-root.mse-is-phone .mse-exam-title {
+  display: none;
+}
+
+.mse-exam-root.mse-is-phone .mse-exam-header-title-wrap {
+  flex: 1 1 auto;
+}
+
+.mse-exam-root.mse-is-phone .mse-exam-subtitle {
+  margin-top: 0;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.3;
+}
+
+.mse-exam-root.mse-is-phone .mse-exam-header-controls {
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+
+.mse-exam-root.mse-is-phone .mse-save-status {
+  min-width: 0;
+}
+
+.mse-exam-root.mse-is-phone .mse-abort-btn,
+.mse-exam-root.mse-is-phone .mse-save-btn {
+  display: none;
+}
+
+/* Autosave failed or hit a conflict: bring the Save button back inline. */
+.mse-exam-root.mse-is-phone .mse-exam-header.has-save-problem .mse-save-btn {
+  display: inline-flex;
+}
+
+.mse-exam-root.mse-is-phone .mse-exam-header.has-save-problem .mse-save-status {
+  display: none;
+}
+
+.mse-exam-root.mse-is-phone .mse-progress-track {
+  margin: 8px auto 7px;
+}
+
+.mse-exam-root.mse-is-phone .mse-question-nav {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.mse-exam-root.mse-is-phone .mse-question-nav button.mse-nav-pill {
+  flex: 0 0 auto;
+  min-width: 34px;
+  height: 34px;
+}
+
+/* While typing an answer the keyboard takes half the screen: keep only the timer row. */
+.mse-exam-root.mse-is-phone:has(.mse-exam-container :is(textarea, input[type="text"]):focus) .mse-question-nav,
+.mse-exam-root.mse-is-phone:has(.mse-exam-container :is(textarea, input[type="text"]):focus) .mse-progress-track {
+  display: none;
+}
+
+.mse-exam-root.mse-is-phone .mse-question-id,
+.mse-exam-root.mse-is-phone .mse-question-id-sep {
+  display: none;
 }
 
 /* ==========================================================================
