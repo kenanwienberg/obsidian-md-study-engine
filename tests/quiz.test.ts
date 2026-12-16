@@ -260,70 +260,70 @@ B
   it("transparently supports legacy German quiz frontmatter and sections", () => {
     const legacyGerman = `---
 lernapp: quiz
-quiz_id: it-recht-01
-titel: IT-Recht Grundlagen
-tags: [it-recht, dsgvo]
+quiz_id: physik-01
+titel: Physik Grundlagen
+tags: [physik, mechanik]
 zeit_min: 30
-quelle: "[[Vorlesung IT-Recht]]"
+quelle: "[[Lecture 1]]"
 ---
 
-## it-recht-01-001 – Rechtsgrundlagen
+## physik-01-001 – Erhaltungssätze
 - typ: mc
 - mischen: nein
-- fundstelle: Art. 6 DSGVO
+- fundstelle: Kapitel 2
 
 ### Frage
-Welche Rechtsgrundlagen gelten nach Art. 6 Abs. 1 DSGVO?
+Welche Größen bleiben in einem abgeschlossenen System erhalten?
 
 ### Optionen
-- [x] Einwilligung
-- [x] Vertragserfüllung
-- [ ] Mündliche Absprache ohne Nachweis
+- [x] Energie
+- [x] Impuls
+- [ ] Geschwindigkeit
 
 ### Erklärung
-Einwilligung (lit. a) und Vertragserfüllung (lit. b) sind zentrale Rechtsgrundlagen.
+Energie und Impuls sind fundamentale Erhaltungsgrößen.
 
-## it-recht-01-002 – Fallprüfung
+## physik-01-002 – Herleitung
 - typ: frei
 - punkte: 3,5
 
 ### Frage
-Prüfen Sie die Rechtmäßigkeit.
+Leiten Sie die kinetische Energie her.
 
 ### Lösung
-Art. 6 Abs. 1 lit. b DSGVO greift.
+E_kin = 1/2 m v^2.
 
 ### Bewertung
-- 2 Pkt: Norm genannt
-- 1,5 Pkt: Subsumtion
+- 2 Pkt: Ansatz genannt
+- 1,5 Pkt: Herleitung
 
-## it-recht-01-003
+## physik-01-003
 - typ: karte
 
 ### Frage
-Was bedeutet Zweckbindung?
+Was besagt das Trägheitsgesetz?
 
 ### Lösung
-Daten dürfen nur für festgelegte, eindeutige und legitime Zwecke erhoben werden.
+Ein kräftefreier Körper bleibt in Ruhe oder in gleichförmiger geradliniger Bewegung.
 `;
     expect(detectDocumentType(legacyGerman)).toBe("quiz");
     const quiz = parseQuiz(legacyGerman);
-    expect(quiz.quizId).toBe("it-recht-01");
-    expect(quiz.title).toBe("IT-Recht Grundlagen");
+    expect(quiz.quizId).toBe("physik-01");
+    expect(quiz.title).toBe("Physik Grundlagen");
     expect(quiz.timeMin).toBe(30);
-    expect(quiz.source).toBe("[[Vorlesung IT-Recht]]");
+    expect(quiz.source).toBe("[[Lecture 1]]");
     expect(quiz.questions).toHaveLength(3);
 
     expect(quiz.questions[0]!.type).toBe("mc");
     expect(quiz.questions[0]!.shuffle).toBe(false);
-    expect(quiz.questions[0]!.reference).toBe("Art. 6 DSGVO");
+    expect(quiz.questions[0]!.reference).toBe("Kapitel 2");
     expect(quiz.questions[0]!.options.filter((o) => o.correct)).toHaveLength(2);
 
     expect(quiz.questions[1]!.type).toBe("free");
     expect(quiz.questions[1]!.points).toBe(3.5);
-    expect(quiz.questions[1]!.rubricMd).toContain("Subsumtion");
+    expect(quiz.questions[1]!.rubricMd).toContain("Herleitung");
 
     expect(quiz.questions[2]!.type).toBe("card");
-    expect(quiz.questions[2]!.solutionMd).toContain("Zwecke");
+    expect(quiz.questions[2]!.solutionMd).toContain("Bewegung");
   });
 });

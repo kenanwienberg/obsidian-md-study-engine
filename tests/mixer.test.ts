@@ -15,14 +15,14 @@ import {
 const QUIZ_A_MD = `---
 exam: quiz
 format: 1
-quiz_id: it-recht-01
-title: IT-Recht Pool 1
-tags: [it-recht, dsgvo]
+quiz_id: algo-01
+title: Algorithms Pool 1
+tags: [algorithms, graphs]
 ---
 
-## it-recht-01-001
+## algo-01-001
 - type: mc
-- tags: grundlagen
+- tags: basics
 
 ### Question
 MC Question 1?
@@ -31,10 +31,10 @@ MC Question 1?
 - [x] Yes
 - [ ] No
 
-## it-recht-01-002
+## algo-01-002
 - type: free
 - points: 3
-- tags: erlaubnis
+- tags: shortest-path
 
 ### Question
 Free Question 1?
@@ -46,12 +46,12 @@ Reference 1.
 const QUIZ_B_MD = `---
 exam: quiz
 format: 1
-quiz_id: it-sec-01
-title: IT-Sicherheit Pool 1
-tags: [it-sicherheit, krypto]
+quiz_id: sec-01
+title: Computer Security Pool 1
+tags: [security, crypto]
 ---
 
-## it-sec-01-001
+## sec-01-001
 - type: card
 - tags: tls
 
@@ -61,7 +61,7 @@ What is PFS?
 ### Solution
 Ephemeral keys.
 
-## it-sec-01-002
+## sec-01-002
 - type: mc
 - tags: tls
 
@@ -75,8 +75,8 @@ MC Question 2?
 
 function loadFixtureQuizzes(): Quiz[] {
   return [
-    parseQuiz(QUIZ_A_MD, "3. Semester/IT-Recht/quizzes/it-recht-01.md"),
-    parseQuiz(QUIZ_B_MD, "3. Semester/IT Sicherheit/quizzes/it-sec-01.md"),
+    parseQuiz(QUIZ_A_MD, "Fall 2026/Algorithms/quizzes/algo-01.md"),
+    parseQuiz(QUIZ_B_MD, "Fall 2026/Computer Security/quizzes/sec-01.md"),
   ];
 }
 
@@ -88,16 +88,16 @@ describe("custom exam mixer", () => {
     expect(all).toHaveLength(4);
 
     const onlyMc = filterQuestionsForCustomExam(quizzes, { types: ["mc"] });
-    expect(onlyMc.map((q) => q.questionId)).toEqual(["it-recht-01-001", "it-sec-01-002"]);
+    expect(onlyMc.map((q) => q.questionId)).toEqual(["algo-01-001", "sec-01-002"]);
 
     const onlyTls = filterQuestionsForCustomExam(quizzes, { tags: ["tls"] });
-    expect(onlyTls.map((q) => q.questionId)).toEqual(["it-sec-01-001", "it-sec-01-002"]);
+    expect(onlyTls.map((q) => q.questionId)).toEqual(["sec-01-001", "sec-01-002"]);
 
-    const onlyItRechtFree = filterQuestionsForCustomExam(quizzes, {
-      quizIds: ["it-recht-01"],
+    const onlyAlgoFree = filterQuestionsForCustomExam(quizzes, {
+      quizIds: ["algo-01"],
       types: ["free"],
     });
-    expect(onlyItRechtFree.map((q) => q.questionId)).toEqual(["it-recht-01-002"]);
+    expect(onlyAlgoFree.map((q) => q.questionId)).toEqual(["algo-01-002"]);
   });
 
   it("samples up to count deterministically and builds a valid synthetic custom quiz", () => {
@@ -118,8 +118,8 @@ describe("custom exam mixer", () => {
     expect(custom!.timeMin).toBe(15);
     expect(custom!.questions).toHaveLength(2);
     expect(custom!.questions.map((q) => q.questionId)).toEqual([
-      "it-recht-01-001",
-      "it-recht-01-002",
+      "algo-01-001",
+      "algo-01-002",
     ]);
 
     const empty = buildCustomExamQuiz(quizzes, {
@@ -133,51 +133,51 @@ describe("custom exam mixer", () => {
   it("collects unique sorted tags across quizzes", () => {
     const quizzes = loadFixtureQuizzes();
     expect(collectAvailableTags(quizzes)).toEqual([
-      "dsgvo",
-      "erlaubnis",
-      "grundlagen",
-      "it-recht",
-      "it-sicherheit",
-      "krypto",
+      "algorithms",
+      "basics",
+      "crypto",
+      "graphs",
+      "security",
+      "shortest-path",
       "tls",
     ]);
   });
 
   it("saves same-module custom exams inside the module folder and falls back to studyFolder when cross-module", () => {
-    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const studyPaths = resolveStudyLayout("Courses/md-study-engine", () => false);
 
-    // Same module (multiple quizzes in IT-Recht/quizzes/)
+    // Same module (multiple quizzes in Algorithms/quizzes/)
     const sameModuleDir = resolveCustomExamSessionsDir(
       [
-        "01 - Studium/3. Semester/IT-Recht/quizzes/pool-1.md",
-        "01 - Studium/3. Semester/IT-Recht/quizzes/pool-2.md",
+        "Courses/Algorithms/quizzes/pool-1.md",
+        "Courses/Algorithms/quizzes/pool-2.md",
       ],
       studyPaths,
       "module",
       () => false,
     );
-    expect(sameModuleDir).toBe("01 - Studium/3. Semester/IT-Recht/sessions");
+    expect(sameModuleDir).toBe("Courses/Algorithms/sessions");
 
-    // Cross-module (IT-Recht + IT Sicherheit) -> central fallback
+    // Cross-module (Algorithms + Computer Security) -> central fallback
     const crossModuleDir = resolveCustomExamSessionsDir(
       [
-        "01 - Studium/3. Semester/IT-Recht/quizzes/pool-1.md",
-        "01 - Studium/3. Semester/IT Sicherheit/quizzes/pool-1.md",
+        "Courses/Algorithms/quizzes/pool-1.md",
+        "Courses/Computer Security/quizzes/pool-1.md",
       ],
       studyPaths,
       "module",
       () => false,
     );
-    expect(crossModuleDir).toBe("01 - Studium/md-study-engine/sessions");
+    expect(crossModuleDir).toBe("Courses/md-study-engine/sessions");
 
     // Central mode always uses central sessionsDir
     const centralDir = resolveCustomExamSessionsDir(
-      ["01 - Studium/3. Semester/IT-Recht/quizzes/pool-1.md"],
+      ["Courses/Algorithms/quizzes/pool-1.md"],
       studyPaths,
       "central",
       () => false,
     );
-    expect(centralDir).toBe("01 - Studium/md-study-engine/sessions");
+    expect(centralDir).toBe("Courses/md-study-engine/sessions");
   });
 
   it("draws by target points, balances evenly across combined subjects, and sets 1 pt = 1 min auto time", () => {
@@ -209,7 +209,7 @@ describe("custom exam mixer", () => {
 
     expect(balanced).not.toBeNull();
     const drawnPts = balanced!.questions.reduce((s, q) => s + q.points, 0);
-    // 2 pts budget per folder -> 1 pt from IT-Recht (mc, since 3pt free > 2pt) + 2 pts from IT Sicherheit = 3 pts (or topped up to 4 pts if remaining fits)
+    // 2 pts budget per folder -> 1 pt from Algorithms (mc, since 3pt free > 2pt) + 2 pts from Computer Security = 3 pts (or topped up to 4 pts if remaining fits)
     expect(drawnPts).toBeLessThanOrEqual(4);
     expect(drawnPts).toBeGreaterThanOrEqual(2);
     // Both subjects represented

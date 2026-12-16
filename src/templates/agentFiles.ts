@@ -175,7 +175,7 @@ export function resolveStudyLayout(
 }
 
 /**
- * Detect an existing shared study/reference folder in the vault (e.g. "01 - Studium (DHBW)/md-study-engine")
+ * Detect an existing shared study/reference folder in the vault (e.g. "Courses/md-study-engine")
  * by prioritizing folders that already contain FORMAT.md / AGENTS.md (or legacy central layouts).
  * Pure helper so it can be unit-tested directly.
  */
@@ -546,7 +546,7 @@ Keep each subject's exams right inside that subject's own folder so subject-spec
 1. Read the submitted \`sessions/<session_id>.md\` file and \`FORMAT.md\` (plus prior reviews and any existing mistake-log / \`error-types.md\` note — check the module folder first, then this shared folder).
 2. Grade every \`free\` answer and every answered \`card\` answer strictly against its \`### Reference Solution\` and \`### Grading Rubric\`.
 3. MC answers are already auto-graded by the plugin; you may still add brief explanations and note recurring mistake patterns for wrong MC answers.
-4. If an \`error-types.md\` catalog exists, reuse its slugs under \`- error_types:\` and propose any new ones under \`## Suggested Error Types\` (do not modify \`error-types.md\` without asking); otherwise document recurring weaknesses freely. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`hgb\` \`kaufmann\` \`\`).
+4. If an \`error-types.md\` catalog exists, reuse its slugs under \`- error_types:\` and propose any new ones under \`## Suggested Error Types\` (do not modify \`error-types.md\` without asking); otherwise document recurring weaknesses freely. Include 2–5 concrete next study steps under \`## Recommendations\` with trailing backtick tags (e.g. \`\` \`tls\` \`csrf\` \`\`).
 5. Write the review to the matching \`reviews/<session_id>.md\` file (exact same filename as the session).
 
 ## Tracking Recurring Mistakes (Recommended Agent Memory)

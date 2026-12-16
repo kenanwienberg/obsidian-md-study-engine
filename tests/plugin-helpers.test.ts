@@ -54,17 +54,17 @@ describe("resolveStudyLayout", () => {
 
   it("auto-detects legacy German study folders when present", () => {
     const existing = new Set([
-      "Lern-App/quizze",
-      "Lern-App/sitzungen",
-      "Lern-App/bewertungen",
+      "Study/legacy-app/quizze",
+      "Study/legacy-app/sitzungen",
+      "Study/legacy-app/bewertungen",
     ]);
-    const paths = resolveStudyLayout("/Lern-App/", (p) => existing.has(p));
+    const paths = resolveStudyLayout("/Study/legacy-app/", (p) => existing.has(p));
 
     expect(paths.isLegacy).toBe(true);
-    expect(paths.quizzesDir).toBe("Lern-App/quizze");
-    expect(paths.sessionsDir).toBe("Lern-App/sitzungen");
-    expect(paths.reviewsDir).toBe("Lern-App/bewertungen");
-    expect(paths.formatFile).toBe("Lern-App/FORMAT.md");
+    expect(paths.quizzesDir).toBe("Study/legacy-app/quizze");
+    expect(paths.sessionsDir).toBe("Study/legacy-app/sitzungen");
+    expect(paths.reviewsDir).toBe("Study/legacy-app/bewertungen");
+    expect(paths.formatFile).toBe("Study/legacy-app/FORMAT.md");
   });
 
   it("supports empty study folder (vault root)", () => {
@@ -77,20 +77,16 @@ describe("resolveStudyLayout", () => {
 
 describe("prompt builders", () => {
   it("builds a grading prompt referencing exact session, FORMAT.md, and resolved review paths", () => {
-    const paths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const paths = resolveStudyLayout("Courses/md-study-engine", () => false);
     const prompt = buildGradingPrompt(
-      "2026-12-16_1803_hgb-01",
-      "01 - Studium/4. Semester/Wirtschaftsrecht/sessions/2026-12-16_1803_hgb-01.md",
+      "2026-12-16_1803_algo-01",
+      "Courses/Algorithms/sessions/2026-12-16_1803_algo-01.md",
       paths,
-      "01 - Studium/4. Semester/Wirtschaftsrecht/reviews",
+      "Courses/Algorithms/reviews",
     );
-    expect(prompt).toContain(
-      "01 - Studium/4. Semester/Wirtschaftsrecht/sessions/2026-12-16_1803_hgb-01.md",
-    );
-    expect(prompt).toContain("01 - Studium/md-study-engine/FORMAT.md");
-    expect(prompt).toContain(
-      "01 - Studium/4. Semester/Wirtschaftsrecht/reviews/2026-12-16_1803_hgb-01.md",
-    );
+    expect(prompt).toContain("Courses/Algorithms/sessions/2026-12-16_1803_algo-01.md");
+    expect(prompt).toContain("Courses/md-study-engine/FORMAT.md");
+    expect(prompt).toContain("Courses/Algorithms/reviews/2026-12-16_1803_algo-01.md");
     expect(prompt).not.toContain("error-types.md");
   });
 
@@ -111,97 +107,97 @@ describe("prompt builders", () => {
   });
 
   it("builds a first-quiz agent prompt for module mode and central mode", () => {
-    const paths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const paths = resolveStudyLayout("Courses/md-study-engine", () => false);
     const modulePrompt = buildFirstQuizPrompt(paths, "module");
-    expect(modulePrompt).toContain("01 - Studium/md-study-engine/AGENTS.md");
-    expect(modulePrompt).toContain("01 - Studium/md-study-engine/FORMAT.md");
+    expect(modulePrompt).toContain("Courses/md-study-engine/AGENTS.md");
+    expect(modulePrompt).toContain("Courses/md-study-engine/FORMAT.md");
     expect(modulePrompt).toContain("<subject-folder>/quizzes/<quiz-id>.md");
 
     const centralPrompt = buildFirstQuizPrompt(paths, "central");
-    expect(centralPrompt).toContain("01 - Studium/md-study-engine/quizzes/<subject>/<quiz-id>.md");
+    expect(centralPrompt).toContain("Courses/md-study-engine/quizzes/<subject>/<quiz-id>.md");
   });
 });
 
 describe("resolveSessionDirsForQuiz & resolveReviewsDirForSession", () => {
   it("places sessions/ and reviews/ as siblings when quiz is inside <module>/quizzes/", () => {
-    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const studyPaths = resolveStudyLayout("Courses/md-study-engine", () => false);
     const dirs = resolveSessionDirsForQuiz(
-      "01 - Studium/4. Semester/Wirtschaftsrecht/quizzes/hgb-01.md",
+      "Courses/Algorithms/quizzes/algo-01.md",
       studyPaths,
       "module",
       () => false,
     );
-    expect(dirs.sessionsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/sessions");
-    expect(dirs.reviewsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/reviews");
+    expect(dirs.sessionsDir).toBe("Courses/Algorithms/sessions");
+    expect(dirs.reviewsDir).toBe("Courses/Algorithms/reviews");
   });
 
   it("places sessions/ and reviews/ directly under folder when quiz has no quizzes/ subfolder", () => {
-    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const studyPaths = resolveStudyLayout("Courses/md-study-engine", () => false);
     const dirs = resolveSessionDirsForQuiz(
-      "01 - Studium/4. Semester/Wirtschaftsrecht/hgb-01.md",
+      "Courses/Algorithms/algo-01.md",
       studyPaths,
       "module",
       () => false,
     );
-    expect(dirs.sessionsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/sessions");
-    expect(dirs.reviewsDir).toBe("01 - Studium/4. Semester/Wirtschaftsrecht/reviews");
+    expect(dirs.sessionsDir).toBe("Courses/Algorithms/sessions");
+    expect(dirs.reviewsDir).toBe("Courses/Algorithms/reviews");
   });
 
   it("uses central studyPaths in central mode", () => {
-    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const studyPaths = resolveStudyLayout("Courses/md-study-engine", () => false);
     const dirs = resolveSessionDirsForQuiz(
-      "01 - Studium/4. Semester/Wirtschaftsrecht/quizzes/hgb-01.md",
+      "Courses/Algorithms/quizzes/algo-01.md",
       studyPaths,
       "central",
       () => false,
     );
-    expect(dirs.sessionsDir).toBe("01 - Studium/md-study-engine/sessions");
-    expect(dirs.reviewsDir).toBe("01 - Studium/md-study-engine/reviews");
+    expect(dirs.sessionsDir).toBe("Courses/md-study-engine/sessions");
+    expect(dirs.reviewsDir).toBe("Courses/md-study-engine/reviews");
   });
 
   it("resolves matching module reviews/ directory from a session file path", () => {
-    const studyPaths = resolveStudyLayout("01 - Studium/md-study-engine", () => false);
+    const studyPaths = resolveStudyLayout("Courses/md-study-engine", () => false);
     const reviewsDir = resolveReviewsDirForSession(
-      "01 - Studium/3. Semester/IT-Recht/sessions/2026-12-15_1323_dsgvo.md",
+      "Courses/Databases/sessions/2026-12-15_1323_sql-01.md",
       studyPaths,
       "module",
       () => false,
     );
-    expect(reviewsDir).toBe("01 - Studium/3. Semester/IT-Recht/reviews");
+    expect(reviewsDir).toBe("Courses/Databases/reviews");
   });
 });
 
 describe("detectExistingStudyFolder & starter demo quiz", () => {
   it("prioritizes folder containing FORMAT.md & AGENTS.md over individual module quizzes/ folders", () => {
     const folders = [
-      "01 - Studium (DHBW)",
-      "01 - Studium (DHBW)/md-study-engine",
-      "01 - Studium (DHBW)/3. Semester/IT-Recht/quizzes",
-      "01 - Studium (DHBW)/3. Semester/IT-Recht/sessions",
+      "Courses",
+      "Courses/md-study-engine",
+      "Courses/CS 341 Computer Security/quizzes",
+      "Courses/CS 341 Computer Security/sessions",
     ];
     const files = [
-      "01 - Studium (DHBW)/md-study-engine/FORMAT.md",
-      "01 - Studium (DHBW)/md-study-engine/AGENTS.md",
+      "Courses/md-study-engine/FORMAT.md",
+      "Courses/md-study-engine/AGENTS.md",
     ];
     expect(detectExistingStudyFolder(folders, "md-study-engine", files)).toBe(
-      "01 - Studium (DHBW)/md-study-engine",
+      "Courses/md-study-engine",
     );
     expect(
-      detectExistingStudyFolder(folders, "01 - Studium (DHBW)/md-study-engine", files),
+      detectExistingStudyFolder(folders, "Courses/md-study-engine", files),
     ).toBeNull();
   });
 
   it("detects a nested legacy German central study folder when present", () => {
     const folders = [
-      "01 - Studium (DHBW)",
-      "01 - Studium (DHBW)/Lern-App",
-      "01 - Studium (DHBW)/Lern-App/quizze",
-      "01 - Studium (DHBW)/Lern-App/sitzungen",
-      "01 - Studium (DHBW)/Lern-App/bewertungen",
-      "02 - Arbeit",
+      "Study",
+      "Study/legacy-app",
+      "Study/legacy-app/quizze",
+      "Study/legacy-app/sitzungen",
+      "Study/legacy-app/bewertungen",
+      "Notes",
     ];
     expect(detectExistingStudyFolder(folders, "md-study-engine")).toBe(
-      "01 - Studium (DHBW)/Lern-App",
+      "Study/legacy-app",
     );
   });
 

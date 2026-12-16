@@ -159,12 +159,12 @@ function setEntry(path: string, title: string, questionIds: string[], tags: stri
 }
 
 const SUBJECT_ENTRIES = [
-  setEntry("Uni/3. Semester/IT-Recht/quizzes/a.md", "IT-Recht – Pool 1", ["r1", "r2"], ["dsgvo"]),
-  setEntry("Uni/3. Semester/IT-Recht/quizzes/b.md", "IT-Recht – Pool 2", ["r3"]),
-  setEntry("Uni/4. Semester/Wirtschaftsrecht/quizzes/c.md", "Wirtschaftsrecht – 1. Vorlesung", [
-    "w1",
-    "w2",
-    "w3",
+  setEntry("Fall 2026/Algorithms/quizzes/a.md", "Algorithms – Pool 1", ["a1", "a2"], ["graphs"]),
+  setEntry("Fall 2026/Algorithms/quizzes/b.md", "Algorithms – Pool 2", ["a3"]),
+  setEntry("Fall 2026/Databases/quizzes/c.md", "Databases – Lecture 1", [
+    "d1",
+    "d2",
+    "d3",
   ]),
 ];
 
@@ -176,15 +176,15 @@ describe("HubView sets list", () => {
   const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 0, entries: SUBJECT_ENTRIES };
 
   it("groups sets by subject name, collapsed by default, with a summary", async () => {
-    const { root } = await renderHub({ ...base, practiced: ["r1"] });
+    const { root } = await renderHub({ ...base, practiced: ["a1"] });
     const list = groups(root);
     expect(list.map((g) => g.querySelector(".mse-hub-folder-name")?.textContent)).toEqual([
-      "IT-Recht",
-      "Wirtschaftsrecht",
+      "Algorithms",
+      "Databases",
     ]);
     expect(list.every((g) => !g.open)).toBe(true);
     expect(list[0]!.querySelector(".mse-hub-folder-path")?.textContent).toBe(
-      "Uni/3. Semester/IT-Recht",
+      "Fall 2026/Algorithms",
     );
     expect(list[0]!.querySelector(".mse-hub-folder-stats")?.textContent).toBe(
       "2 sets · 3 q · 1/3 practiced",
@@ -208,7 +208,7 @@ describe("HubView sets list", () => {
   it("expands groups with matches while filtering, then restores the saved state", async () => {
     const { view, root } = await renderHub(base);
     const input = root.querySelector<HTMLInputElement>(".mse-hub-search")!;
-    input.value = "dsgvo";
+    input.value = "graphs";
     input.dispatchEvent(new Event("input"));
     let list = groups(view.contentEl);
     expect(list).toHaveLength(1);
@@ -226,36 +226,36 @@ describe("HubView sets list", () => {
 
   it("offers practice buttons per subject that open the mixer preselected", async () => {
     mixerCalls.length = 0;
-    const { root } = await renderHub({ ...base, practiced: ["w1", "w2", "w3"] });
-    const [recht, wirtschaft] = groups(root);
+    const { root } = await renderHub({ ...base, practiced: ["d1", "d2", "d3"] });
+    const [algo, db] = groups(root);
     const buttons = (g: HTMLElement) =>
       Array.from(
         g.querySelectorAll<HTMLButtonElement>(".mse-hub-folder-actions button:not(.mse-hub-archive-btn)"),
       );
-    expect(buttons(recht!).map((b) => b.textContent)).toEqual(["Not practiced yet", "Mixed exam"]);
+    expect(buttons(algo!).map((b) => b.textContent)).toEqual(["Not practiced yet", "Mixed exam"]);
 
-    buttons(recht!)[1]!.click();
-    buttons(recht!)[0]!.click();
+    buttons(algo!)[1]!.click();
+    buttons(algo!)[0]!.click();
     expect(mixerCalls).toEqual([
-      { subjectKey: "folder:Uni/3. Semester/IT-Recht" },
-      { subjectKey: "folder:Uni/3. Semester/IT-Recht", onlyUnpracticed: true },
+      { subjectKey: "folder:Fall 2026/Algorithms" },
+      { subjectKey: "folder:Fall 2026/Algorithms", onlyUnpracticed: true },
     ]);
     // Clicking a button does not toggle the group.
-    expect(recht!.open).toBe(false);
+    expect(algo!.open).toBe(false);
     // Everything practiced: "Not practiced yet" is disabled.
-    expect(buttons(wirtschaft!)[0]!.disabled).toBe(true);
+    expect(buttons(db!)[0]!.disabled).toBe(true);
   });
 
   it("archives a subject into a collapsed 'Archived' section and restores it", async () => {
     const { view, root } = await renderHub(base);
-    const recht = groups(root)[0]!;
-    recht.querySelector<HTMLButtonElement>(".mse-hub-archive-btn")!.click();
+    const algo = groups(root)[0]!;
+    algo.querySelector<HTMLButtonElement>(".mse-hub-archive-btn")!.click();
     await new Promise((r) => setTimeout(r, 0));
     await view.render();
 
     let list = groups(view.contentEl);
     expect(list.map((g) => g.querySelector(".mse-hub-folder-name")?.textContent)).toEqual([
-      "Wirtschaftsrecht",
+      "Databases",
     ]);
     const archive = view.contentEl.querySelector<HTMLDetailsElement>("details.mse-hub-archive")!;
     expect(archive.open).toBe(false);
@@ -275,7 +275,7 @@ describe("HubView sets list", () => {
   it("says so when every subject is archived", async () => {
     const { root } = await renderHub({
       ...base,
-      archived: ["Uni/3. Semester/IT-Recht", "Uni/4. Semester/Wirtschaftsrecht"],
+      archived: ["Fall 2026/Algorithms", "Fall 2026/Databases"],
     });
     expect(groups(root)).toHaveLength(0);
     expect(root.textContent).toContain("All subjects are archived");

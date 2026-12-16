@@ -4,7 +4,7 @@
  * Subjects are plain folders (no extra frontmatter): a quiz belongs to its module folder, i.e.
  * the folder above a `quizzes/` (or `quizze/`) subfolder, otherwise the folder the note sits in.
  * The folder's last path segment is the display name
- * (`01 - Studium/4. Semester/Wirtschaftsrecht/quizzes/x.md` → "Wirtschaftsrecht").
+ * (`Fall 2026/Algorithms/quizzes/x.md` → "Algorithms").
  * Quizzes at the vault root are shown as "Vault root". Grouping is per module folder, so two
  * different folders with the same name stay separate (their names get the parent folder appended).
  */
@@ -68,8 +68,8 @@ export function isInArchivedSubject(quizPath: string, archivedFolders: readonly 
 const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /**
- * First standalone number in a quiz title, e.g. 4 for "Wirtschaftsrecht – Fragen zur 4. Vorlesung"
- * or 2 for "Wiederholungsfragen 2. und 3. Vorlesung". Digits glued to letters ("SS2024") are ignored.
+ * First standalone number in a quiz title, e.g. 4 for "Algorithms – Lecture 4 Questions"
+ * or 2 for "Algorithms – Review Questions 2 and 3". Digits glued to letters ("CS2026") are ignored.
  */
 export function leadingTitleNumber(title: string): number | null {
   const match = /(?:^|[^\p{L}\d])(\d+)/u.exec(title);
@@ -78,7 +78,7 @@ export function leadingTitleNumber(title: string): number | null {
 
 /**
  * Display order for quizzes (Hub and mixed-exam picker): by module folder, then by the first
- * number in the title (lecture order: 1., 2. und 3., 4., 5.), then naturally by title and path.
+ * number in the title (lecture order: 1, 2–3, 4, 5), then naturally by title and path.
  * Titles without a number come after numbered ones in the same folder.
  */
 export function compareQuizDisplayOrder(

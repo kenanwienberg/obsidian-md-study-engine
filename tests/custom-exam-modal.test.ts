@@ -43,8 +43,8 @@ function entry(quiz: Quiz) {
   };
 }
 
-const WR = "01 - Studium (DHBW)/4. Semester/Wirtschaftsrecht";
-const BWL = "01 - Studium (DHBW)/4. Semester/BWL";
+const NET = "Fall 2026/Networks";
+const ALGO = "Fall 2026/Algorithms";
 
 function openModal(
   weakQuestionIds: ReadonlySet<string> = new Set(),
@@ -55,9 +55,9 @@ function openModal(
     vaultService: { getCustomExamSessionsDir: () => "sessions" },
   };
   const entries = [
-    entry(makeQuiz("wr-1", `${WR}/quizzes/wr-1.md`, "WR 1. Vorlesung", [2, 3])),
-    entry(makeQuiz("wr-2", `${WR}/quizzes/wr-2.md`, "WR 2. Vorlesung", [5])),
-    entry(makeQuiz("bwl-1", `${BWL}/quizzes/bwl-1.md`, "BWL 1", [4])),
+    entry(makeQuiz("net-1", `${NET}/quizzes/net-1.md`, "Networks Lecture 1", [2, 3])),
+    entry(makeQuiz("net-2", `${NET}/quizzes/net-2.md`, "Networks Lecture 2", [5])),
+    entry(makeQuiz("algo-1", `${ALGO}/quizzes/algo-1.md`, "Algorithms 1", [4])),
   ];
   const modal = new CustomExamModal(
     {} as never,
@@ -96,10 +96,10 @@ describe("CustomExamModal subject picker", () => {
   it("can open with one subject and 'not practiced yet' preselected (Study Hub buttons)", () => {
     const { root, subjectBoxes, quizBoxes, badge, startBtn } = openModal(
       new Set(),
-      new Set(["wr-1-1"]),
-      { subjectKey: `folder:${WR}`, onlyUnpracticed: true },
+      new Set(["net-1-1"]),
+      { subjectKey: `folder:${NET}`, onlyUnpracticed: true },
     );
-    // Subjects are sorted by name: BWL, Wirtschaftsrecht.
+    // Subjects are sorted by name: Algorithms, Networks.
     expect(subjectBoxes().map((b) => b.checked)).toEqual([false, true]);
     expect(quizBoxes().map((b) => b.checked)).toEqual([false, true, true]);
     const unpracticed = Array.from(root.querySelectorAll("label")).find((l) =>
@@ -161,11 +161,11 @@ describe("CustomExamModal subject picker", () => {
     const names = Array.from(root.querySelectorAll(".mse-mixer-folder-name")).map(
       (e) => e.textContent,
     );
-    expect(names).toEqual(["BWL", "Wirtschaftsrecht"]);
+    expect(names).toEqual(["Algorithms", "Networks"]);
     const paths = Array.from(root.querySelectorAll(".mse-mixer-subject-path")).map(
       (e) => e.textContent,
     );
-    expect(paths).toContain(WR);
+    expect(paths).toContain(NET);
   });
 
   it("has no 'Select all' button", () => {
@@ -177,15 +177,15 @@ describe("CustomExamModal subject picker", () => {
 
   it("ticking a subject selects its quizzes; unticking one shows a partial state", () => {
     const { root, subjectBoxes, quizBoxes, startBtn, badge } = openModal();
-    const wrBox = subjectBoxes()[1]!; // sorted: BWL, Wirtschaftsrecht
-    click(wrBox);
+    const netBox = subjectBoxes()[1]!; // sorted: Algorithms, Networks
+    click(netBox);
     expect(quizBoxes().map((b) => b.checked)).toEqual([false, true, true]);
     expect(badge()).toMatch(/^3 matching questions · 10 pts/);
     expect(startBtn()?.disabled).toBe(false);
 
-    click(quizBoxes()[2]!); // exclude "WR 2. Vorlesung"
-    expect(wrBox.checked).toBe(false);
-    expect(wrBox.indeterminate).toBe(true);
+    click(quizBoxes()[2]!); // exclude "Networks Lecture 2"
+    expect(netBox.checked).toBe(false);
+    expect(netBox.indeterminate).toBe(true);
     const summaries = Array.from(root.querySelectorAll(".mse-mixer-subject-summary")).map(
       (e) => e.textContent,
     );
@@ -203,8 +203,8 @@ describe("CustomExamModal subject picker", () => {
 
 describe("CustomExamModal repeat mistakes", () => {
   it("restricts the pool to questions to repeat when the toggle is on", () => {
-    const { root, subjectBoxes, badge } = openModal(new Set(["wr-1-2", "bwl-1-1"]));
-    click(subjectBoxes()[1]!); // sorted: BWL, Wirtschaftsrecht
+    const { root, subjectBoxes, badge } = openModal(new Set(["net-1-2", "algo-1-1"]));
+    click(subjectBoxes()[1]!); // sorted: Algorithms, Networks
     expect(badge()).toContain("3 matching questions");
 
     const toggle = Array.from(root.querySelectorAll<HTMLLabelElement>("label.mse-chip-toggle"))
@@ -224,7 +224,7 @@ describe("CustomExamModal repeat mistakes", () => {
 
 describe("CustomExamModal material covered", () => {
   it("shows practiced/total per set and per subject", () => {
-    const { root } = openModal(new Set(), new Set(["wr-1-1", "wr-1-2", "bwl-1-1"]));
+    const { root } = openModal(new Set(), new Set(["net-1-1", "net-1-2", "algo-1-1"]));
     const coverage = Array.from(root.querySelectorAll(".mse-mixer-coverage")).map(
       (el) => el.textContent,
     );
@@ -236,8 +236,8 @@ describe("CustomExamModal material covered", () => {
   });
 
   it("restricts the pool to material not practiced yet", () => {
-    const { root, subjectBoxes, badge } = openModal(new Set(), new Set(["wr-1-1", "wr-1-2"]));
-    click(subjectBoxes()[1]!); // Wirtschaftsrecht
+    const { root, subjectBoxes, badge } = openModal(new Set(), new Set(["net-1-1", "net-1-2"]));
+    click(subjectBoxes()[1]!); // Networks
     const toggle = Array.from(root.querySelectorAll<HTMLLabelElement>("label.mse-chip-toggle"))
       .find((l) => l.textContent?.includes("haven't practiced"))
       ?.querySelector("input");
