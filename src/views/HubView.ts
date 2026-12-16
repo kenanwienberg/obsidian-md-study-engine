@@ -38,6 +38,7 @@ import {
   resolveExamDate,
   type SubjectGroup,
   type WeakTopicTag,
+  handwrittenPdfsOfSession,
 } from "../formats";
 import {
   collectExamDateCandidatesBySubject,
@@ -810,6 +811,7 @@ export class HubView extends ItemView {
               `${e.session.sessionId}.md`,
             ),
           reviewExists: e.reviewFile !== null,
+          handwrittenPdfPaths: handwrittenPdfsOfSession(e.session),
         }));
         const prompt = buildGradeAllPendingPrompt(
           targets,

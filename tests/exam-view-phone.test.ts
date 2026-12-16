@@ -94,6 +94,7 @@ async function openView() {
       loadSessionFile: vi.fn(async () => ({ session: makeSession(), errors: [], content: "md" })),
       findSessionSources: vi.fn(async () => ({ quizFile: null, quiz: null, questionsById: new Map() })),
       findReviewForSession: vi.fn(async () => null),
+      findHandwrittenPdf: vi.fn(() => null),
       saveSessionFile: vi.fn(async () => ({ saved: true, content: "md" })),
     },
     confirmAbortSession: vi.fn(),
