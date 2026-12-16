@@ -2,6 +2,9 @@
 
 import type { Question, QuestionType, Quiz } from "./models";
 
+/** `quiz_id` of mixed custom exams; their questions come from several source quizzes. */
+export const CUSTOM_QUIZ_ID = "custom";
+
 export type CustomExamTargetMode = "count" | "points";
 
 export interface CustomExamFilter {
@@ -298,7 +301,7 @@ export function buildCustomExamQuiz(
       : `Custom Exam – ${countLabel}`);
 
   return {
-    quizId: "custom",
+    quizId: CUSTOM_QUIZ_ID,
     title,
     questions: selected,
     tags: mergedTags,

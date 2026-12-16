@@ -12,6 +12,7 @@ type HubOpts = {
   archived?: string[];
   results?: Array<{ session: { sessionId: string } } & Record<string, unknown>>;
   archivedResults?: string[];
+  ankiAvailable?: boolean;
 };
 
 const resultCalls: unknown[] = [];
@@ -45,6 +46,8 @@ function makePlugin(opts: HubOpts) {
       resultCalls.push(["delete", entry.session.sessionId]);
     },
     saveSettings: async () => {},
+    isAnkiConnectAvailable: () => opts.ankiAvailable ?? false,
+    pushQuizToAnki: async () => {},
     openCustomExamMixer: async (preset?: unknown) => {
       mixerCalls.push(preset);
     },
@@ -174,6 +177,15 @@ function groups(root: HTMLElement) {
 
 describe("HubView sets list", () => {
   const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 0, entries: SUBJECT_ENTRIES };
+
+  it("shows a push-to-Anki button per set only when AnkiConnect is available", async () => {
+    const anki = (root: HTMLElement) =>
+      root.querySelectorAll('button[title="Push set to Anki"]').length;
+    const off = await renderHub({ ...base });
+    expect(anki(off.root)).toBe(0);
+    const on = await renderHub({ ...base, ankiAvailable: true });
+    expect(anki(on.root)).toBeGreaterThan(0);
+  });
 
   it("groups sets by subject name, collapsed by default, with a summary", async () => {
     const { root } = await renderHub({ ...base, practiced: ["a1"] });

@@ -1,4 +1,5 @@
-import { type App, Notice, PluginSettingTab, Setting } from "obsidian";
+import { type App, Notice, Platform, PluginSettingTab, Setting } from "obsidian";
+import { testAnkiConnection } from "./anki/ankiConnect";
 import type MdStudyEnginePlugin from "./main";
 import type { SessionStorageMode } from "./templates/agentFiles";
 
@@ -21,6 +22,14 @@ export interface MdStudyEngineSettings {
   archivedSubjectFolders: string[];
   /** Session IDs of results hidden from "Recent results" (they still count as practice history). */
   archivedSessionIds: string[];
+  /** Opt-in: allow pushing questions to Anki through the AnkiConnect add-on (desktop only). */
+  ankiConnectEnabled: boolean;
+  /** AnkiConnect endpoint. */
+  ankiConnectUrl: string;
+  /** Optional parent deck all pushed decks are nested under. */
+  ankiRootDeck: string;
+  /** Run Anki's sync after each push. */
+  ankiAutoSync: boolean;
 }
 
 export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
@@ -33,6 +42,10 @@ export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   hasOpenedHubOnFirstRun: false,
   archivedSubjectFolders: [],
   archivedSessionIds: [],
+  ankiConnectEnabled: false,
+  ankiConnectUrl: "http://127.0.0.1:8765",
+  ankiRootDeck: "",
+  ankiAutoSync: true,
 };
 
 /** One settings row: name and description plus a builder that adds its control. */
@@ -224,6 +237,88 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
                     this.plugin.settings.autosaveDelayMs = value;
                     await this.plugin.saveSettings();
                   }),
+              );
+            },
+          },
+        ],
+      },
+      {
+        heading: "AnkiConnect",
+        rows: [
+          {
+            name: "Send questions to Anki",
+            desc: Platform.isDesktopApp
+              ? "Lets you push questions as flashcards through the AnkiConnect add-on. Anki must be running."
+              : "Only available in the desktop app.",
+            build: (setting) => {
+              setting.addToggle((toggle) =>
+                toggle
+                  .setValue(this.plugin.settings.ankiConnectEnabled)
+                  .setDisabled(!Platform.isDesktopApp)
+                  .onChange(async (value) => {
+                    this.plugin.settings.ankiConnectEnabled = value;
+                    await this.plugin.saveSettings();
+                    this.plugin.refreshOpenHubViews();
+                  }),
+              );
+            },
+          },
+          {
+            name: "AnkiConnect URL",
+            desc: "Address of the AnkiConnect add-on.",
+            build: (setting) => {
+              setting.addText((text) =>
+                text
+                  .setPlaceholder(DEFAULT_SETTINGS.ankiConnectUrl)
+                  .setValue(this.plugin.settings.ankiConnectUrl)
+                  .onChange(async (value) => {
+                    this.plugin.settings.ankiConnectUrl =
+                      value.trim() || DEFAULT_SETTINGS.ankiConnectUrl;
+                    await this.plugin.saveSettings();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Root deck",
+            desc: "Optional parent deck. Decks are created as root deck, subject, then set title.",
+            build: (setting) => {
+              setting.addText((text) =>
+                text
+                  .setPlaceholder("Mockdown")
+                  .setValue(this.plugin.settings.ankiRootDeck)
+                  .onChange(async (value) => {
+                    this.plugin.settings.ankiRootDeck = value.trim();
+                    await this.plugin.saveSettings();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Sync after sending",
+            desc: "Ask Anki to sync with AnkiWeb after each push. A failed sync never blocks the push.",
+            build: (setting) => {
+              setting.addToggle((toggle) =>
+                toggle.setValue(this.plugin.settings.ankiAutoSync).onChange(async (value) => {
+                  this.plugin.settings.ankiAutoSync = value;
+                  await this.plugin.saveSettings();
+                }),
+              );
+            },
+          },
+          {
+            name: "Test connection",
+            desc: "Checks that Anki is running with AnkiConnect installed.",
+            build: (setting) => {
+              setting.addButton((btn) =>
+                btn.setButtonText("Test connection").onClick(async () => {
+                  try {
+                    const version = await testAnkiConnection(this.plugin.settings.ankiConnectUrl);
+                    new Notice(`Connected to AnkiConnect (API version ${version}).`);
+                  } catch (err) {
+                    new Notice(err instanceof Error ? err.message : String(err));
+                  }
+                }),
               );
             },
           },

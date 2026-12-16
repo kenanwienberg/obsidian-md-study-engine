@@ -185,7 +185,8 @@ describe("session parser and writer", () => {
     );
 
     expect(session.answers).toHaveLength(3);
-    expect(session.answers[0]!.correct).toEqual(["D"]);
+    // No answer key while in progress: it is added from the quiz on submit.
+    expect(session.answers.every((a) => a.correct.length === 0 && a.solutionMd === null)).toBe(true);
     expect(session.answers[0]!.questionCopyMd).toContain("A. `Secure` (HTTPS transport only)");
     expect(session.answers[0]!.questionCopyMd).toContain("D. `HttpOnly` (blocks script access)");
 
@@ -256,7 +257,11 @@ Transport Layer Security.
       quiz,
       "2026-12-16_2005_web-sec-01",
       "2026-12-16T20:05:00+01:00",
+      "exam",
+      "test",
+      { includeAnswerKey: true },
     );
+    expect(session.answers[0]!.correct).toEqual(["D"]);
 
     // Unanswered -> incorrect
     gradeMcAnswers(session);

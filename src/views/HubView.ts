@@ -1,9 +1,10 @@
-import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
 import {
   computeCoverage,
   formatCoverage,
   formatNumber,
   groupBySubject,
+  isAnswered,
   isInArchivedSubject,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
@@ -16,6 +17,9 @@ import type {
 import { ValidationModal } from "./ValidationModal";
 
 export const VIEW_TYPE_HUB = "md-study-engine-hub-view";
+
+/** Delay before re-rendering after vault changes, so bursts (sync, an agent writing) render once. */
+export const HUB_AUTO_REFRESH_DELAY_MS = 500;
 
 export class HubView extends ItemView {
   private readonly plugin: MdStudyEnginePlugin;
@@ -31,6 +35,9 @@ export class HubView extends ItemView {
   private guideRequested = false;
   /** Subject groups the user expanded in the Sets list (collapsed by default; kept while Obsidian runs). */
   private expandedSubjects = new Set<string>();
+  private autoRefreshTimerId: number | null = null;
+  /** A vault change arrived while the hub was hidden; re-render once it is shown again. */
+  private refreshPending = false;
 
   constructor(leaf: WorkspaceLeaf, plugin: MdStudyEnginePlugin) {
     super(leaf);
@@ -50,12 +57,68 @@ export class HubView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
+    // Keep the hub current when notes change outside it: new quizzes, agent-written reviews,
+    // sessions saved, deleted or moved. `changed` fires once Obsidian has indexed the note.
+    this.registerEvent(
+      this.app.metadataCache.on("changed", (file) => this.onVaultFileChanged(file, file.path)),
+    );
+    this.registerEvent(this.app.vault.on("delete", (file) => this.onVaultFileChanged(file, file.path)));
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => this.onVaultFileChanged(file, oldPath)),
+    );
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.flushPendingRefresh()));
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => this.flushPendingRefresh()),
+    );
     await this.render();
   }
 
   async onClose(): Promise<void> {
     this.clearFeedbackTimers();
+    if (this.autoRefreshTimerId !== null) {
+      window.clearTimeout(this.autoRefreshTimerId);
+      this.autoRefreshTimerId = null;
+    }
+    this.refreshPending = false;
     this.contentEl.empty();
+  }
+
+  private onVaultFileChanged(file: TAbstractFile, oldPath: string): void {
+    if (!(file instanceof TFile) || file.extension !== "md") {
+      return;
+    }
+    const vaultService = this.plugin.vaultService;
+    const docType = vaultService.getCachedDocumentType(file);
+    const relevant =
+      docType === "quiz" ||
+      docType === "session" ||
+      docType === "review" ||
+      // Deleted, renamed, or no longer a study note: only known from what the hub already showed.
+      vaultService.isKnownStudyPath(file.path) ||
+      vaultService.isKnownStudyPath(oldPath);
+    if (relevant) {
+      this.scheduleAutoRefresh();
+    }
+  }
+
+  private scheduleAutoRefresh(): void {
+    if (this.autoRefreshTimerId !== null) {
+      window.clearTimeout(this.autoRefreshTimerId);
+    }
+    this.autoRefreshTimerId = window.setTimeout(() => {
+      this.autoRefreshTimerId = null;
+      this.refreshPending = true;
+      this.flushPendingRefresh();
+    }, HUB_AUTO_REFRESH_DELAY_MS);
+  }
+
+  /** Render a pending auto-refresh, but only while the hub is visible (not a background tab). */
+  private flushPendingRefresh(): void {
+    if (!this.refreshPending || !this.containerEl.isShown()) {
+      return;
+    }
+    this.refreshPending = false;
+    void this.render();
   }
 
   private clearFeedbackTimers(): void {
@@ -136,6 +199,11 @@ export class HubView extends ItemView {
     }
 
     this.clearFeedbackTimers();
+    // A render (manual or automatic) replaces the whole view: keep the scroll position and the
+    // focus in the filter box, so an auto-refresh while typing or reading doesn't disrupt.
+    const scrollTop = this.contentEl.scrollTop;
+    const filterHadFocus =
+      this.contentEl.ownerDocument.activeElement?.classList.contains("mse-hub-search") ?? false;
     this.allQuizzes = quizzes;
     this.practicedQuestionIds = practiced;
     this.inProgressQuizIds = new Set(
@@ -537,6 +605,13 @@ export class HubView extends ItemView {
     if (recentSubmitted.length > 0 || archivedResults.length > 0) {
       this.renderRecentResultsSection(container, recentSubmitted, archivedResults);
     }
+
+    this.contentEl.scrollTop = scrollTop;
+    if (filterHadFocus) {
+      const input = this.contentEl.querySelector<HTMLInputElement>(".mse-hub-search");
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
+    }
   }
 
   private renderRecentResultsSection(
@@ -655,11 +730,7 @@ export class HubView extends ItemView {
     for (const entry of sessions) {
       if (!entry.session) continue;
       const s = entry.session;
-      const answered = s.answers.filter((a) =>
-        a.type === "mc"
-          ? a.selected.length > 0
-          : a.answerText !== null && a.answerText.trim() !== "",
-      ).length;
+      const answered = s.answers.filter(isAnswered).length;
 
       const card = grid.createDiv({ cls: "mse-hub-card mse-hub-card-resume" });
       const info = card.createDiv({ cls: "mse-hub-card-info" });
@@ -955,6 +1026,21 @@ export class HubView extends ItemView {
           startBtn.addEventListener("click", () => {
             void this.plugin.startNewExamFromQuizFile(entry.file);
           });
+
+          const ankiQuiz = entry.quiz;
+          if (this.plugin.isAnkiConnectAvailable()) {
+            const ankiBtn = actions.createEl("button", {
+              text: "Anki",
+              cls: "mse-btn-sm",
+              attr: { title: "Push set to Anki", "aria-label": "Push set to Anki" },
+            });
+            ankiBtn.addEventListener("click", () => {
+              ankiBtn.disabled = true;
+              void this.plugin.pushQuizToAnki(ankiQuiz).finally(() => {
+                ankiBtn.disabled = false;
+              });
+            });
+          }
         } else {
           card.addClass("mse-hub-card-error");
           info.createDiv({ cls: "mse-hub-card-title", text: entry.file.basename });

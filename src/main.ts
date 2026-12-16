@@ -1,4 +1,11 @@
-import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
+import { MarkdownView, Notice, Platform, Plugin, TFile } from "obsidian";
+import {
+  type AnkiPushItem,
+  AnkiConnectClient,
+  ankiConnectTroubleshooting,
+  formatAnkiPushSummary,
+  pushToAnki,
+} from "./anki/ankiConnect";
 import { isInArchivedSubject, type Quiz } from "./formats";
 import {
   DEFAULT_SETTINGS,
@@ -82,6 +89,16 @@ export default class MdStudyEnginePlugin extends Plugin {
       name: "Resume in-progress exam session",
       callback: () => {
         void this.openInProgressSessionPicker();
+      },
+    });
+
+    this.addCommand({
+      id: "push-quiz-to-anki",
+      name: "Push quiz set to Anki",
+      checkCallback: (checking) => {
+        if (!this.isAnkiConnectAvailable()) return false;
+        if (!checking) void this.pushActiveOrPickedQuizToAnki();
+        return true;
       },
     });
 
@@ -240,6 +257,10 @@ export default class MdStudyEnginePlugin extends Plugin {
     this.app.workspace.setActiveLeaf(leaf, { focus: true });
   }
 
+  /**
+   * Re-render open hubs right away. Hubs follow vault changes on their own (debounced); this is
+   * for state outside the vault, such as archive settings, or when a change must show at once.
+   */
   refreshOpenHubViews(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HUB)) {
       if (leaf.view instanceof HubView) {
@@ -289,6 +310,62 @@ export default class MdStudyEnginePlugin extends Plugin {
     }).open();
   }
 
+  /** Anki push is opt-in (settings) and needs AnkiConnect on the desktop app. */
+  isAnkiConnectAvailable(): boolean {
+    return Platform.isDesktopApp && this.settings.ankiConnectEnabled;
+  }
+
+  async pushQuizToAnki(quiz: Quiz): Promise<void> {
+    await this.pushItemsToAnki(
+      quiz.questions.map((question) => ({ quiz, question })),
+      `"${quiz.title}"`,
+    );
+  }
+
+  async pushItemsToAnki(items: AnkiPushItem[], label: string): Promise<void> {
+    if (items.length === 0) {
+      new Notice("Nothing to push to Anki.");
+      return;
+    }
+    const progress = new Notice(`Pushing ${items.length} card(s) to Anki…`, 0);
+    try {
+      const client = new AnkiConnectClient(this.settings.ankiConnectUrl);
+      const result = await pushToAnki(client, items, {
+        rootDeck: this.settings.ankiRootDeck,
+        autoSync: this.settings.ankiAutoSync,
+      });
+      progress.hide();
+      new Notice(formatAnkiPushSummary(label, result), 8000);
+    } catch (err: unknown) {
+      progress.hide();
+      new Notice(ankiConnectTroubleshooting(err), 10000);
+    }
+  }
+
+  private async pushActiveOrPickedQuizToAnki(): Promise<void> {
+    const file = this.app.workspace.getActiveFile();
+    if (file && this.vaultService.getCachedDocumentType(file) === "quiz") {
+      const { quiz, errors } = await this.vaultService.loadQuizFile(file);
+      if (quiz) {
+        await this.pushQuizToAnki(quiz);
+        return;
+      }
+      new Notice(errors[0]?.message ?? "This quiz note could not be parsed.");
+      return;
+    }
+    const archived = this.settings.archivedSubjectFolders;
+    const entries = (await this.vaultService.discoverAllQuizzes()).filter(
+      (e) => e.quiz !== null && !isInArchivedSubject(e.file.path, archived),
+    );
+    if (entries.length === 0) {
+      new Notice("No valid quiz sets found to push.");
+      return;
+    }
+    new QuizPickerModal(this.app, entries, (entry: QuizFileEntry) => {
+      if (entry.quiz) void this.pushQuizToAnki(entry.quiz);
+    }).open();
+  }
+
   async openCustomExamMixer(preset?: CustomExamPreset): Promise<void> {
     const archived = this.settings.archivedSubjectFolders;
     const allEntries = await this.vaultService.discoverAllQuizzes();
@@ -325,7 +402,6 @@ export default class MdStudyEnginePlugin extends Plugin {
         undefined,
         sessionsDir,
       );
-      this.refreshOpenHubViews();
       await this.openExamLeaf({
         sessionPath: sessionFile.path,
         quizPath: null,
@@ -389,7 +465,6 @@ export default class MdStudyEnginePlugin extends Plugin {
 
     try {
       const { file: sessionFile } = await this.vaultService.createNewSessionFile(quiz, file.path);
-      this.refreshOpenHubViews();
       await this.openExamLeaf({
         sessionPath: sessionFile.path,
         quizPath: file.path,
@@ -466,7 +541,6 @@ export default class MdStudyEnginePlugin extends Plugin {
       const msg = err instanceof Error ? err.message : String(err);
       new Notice(`Failed to abort session: ${msg}`);
     }
-    this.refreshOpenHubViews();
   }
 
   async openSessionFileInExamView(sessionFile: TFile): Promise<void> {

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Answer, Session } from "../src/formats";
+import type { Answer, Question, Session } from "../src/formats";
 
-const notices: string[] = [];
+const notices: Array<string | DocumentFragment> = [];
+const noticeInstances: Array<{ message: string | DocumentFragment; hidden: boolean }> = [];
 
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./mocks/obsidian")>();
@@ -28,10 +29,15 @@ vi.mock("obsidian", async (importOriginal) => {
   }
 
   class RecordingNotice {
-    message: string;
-    constructor(message: string) {
+    message: string | DocumentFragment;
+    hidden = false;
+    constructor(message: string | DocumentFragment) {
       this.message = message;
       notices.push(message);
+      noticeInstances.push(this);
+    }
+    hide(): void {
+      this.hidden = true;
     }
   }
 
@@ -130,7 +136,13 @@ function makeMcSession(correctCount: number, totalCount: number, status: Session
   };
 }
 
-function createExamViewHarness(session: Session) {
+function createExamViewHarness(
+  session: Session,
+  opts: {
+    sources?: Map<string, Question>;
+    saveResult?: (force: boolean) => { saved: boolean; content: string };
+  } = {},
+) {
   installCssPropsHelper();
   const sessionFile = Object.assign(new TFile(), {
     path: "sessions/mc-only.md",
@@ -140,10 +152,8 @@ function createExamViewHarness(session: Session) {
   });
 
   const saveSessionFile = vi.fn(
-    async (_file: TFile, _session: Session, _opts?: { expectedContent?: string | null; force?: boolean }) => ({
-      saved: true,
-      content: "saved-md",
-    }),
+    async (_file: TFile, _session: Session, saveOpts?: { expectedContent?: string | null; force?: boolean }) =>
+      opts.saveResult?.(saveOpts?.force ?? false) ?? { saved: true, content: "saved-md" },
   );
 
   const app = {
@@ -167,22 +177,62 @@ function createExamViewHarness(session: Session) {
         errors: [],
         content: "initial-md",
       })),
-      findQuizById: vi.fn(async () => null),
-      findQuestionsByIds: vi.fn(async () => new Map()),
+      findSessionSources: vi.fn(async () => ({
+        quizFile: null,
+        quiz: null,
+        questionsById: opts.sources ?? new Map<string, Question>(),
+      })),
       findReviewForSession: vi.fn(async () => null),
       saveSessionFile,
     },
     refreshActiveBanner: vi.fn(),
     refreshOpenHubViews: vi.fn(),
+    isAnkiConnectAvailable: () => false,
   };
 
   const leaf = { app };
   const view = new ExamView(leaf as never, plugin as never);
-  return { view, sessionFile, saveSessionFile, plugin };
+  return { view, sessionFile, saveSessionFile, plugin, app };
 }
+
+function makeMcQuestion(questionId: string, correctIdx: number[]): Question {
+  return {
+    questionId,
+    quizId: "mc-only",
+    type: "mc",
+    questionMd: `${questionId}?`,
+    title: null,
+    tags: [],
+    points: 1,
+    reference: null,
+    options: ["Right", "Wrong", "Also"].map((text, i) => ({ text, correct: correctIdx.includes(i) })),
+    solutionMd: null,
+    rubricMd: null,
+    explanationMd: null,
+    shuffle: false,
+    line: null,
+  };
+}
+
+/** An in-progress MC session as written by this version: no answer key in the note. */
+function makeKeylessSession(count: number): Session {
+  const session = makeMcSession(0, count, "in_progress");
+  for (const answer of session.answers) {
+    answer.correct = [];
+    answer.selected = [];
+  }
+  return session;
+}
+
+type ExamViewInternals = {
+  submitExam: () => Promise<void>;
+  scheduleAutosave: () => void;
+  handleFileRename: (file: unknown, oldPath: string) => void;
+};
 
 beforeEach(() => {
   notices.length = 0;
+  noticeInstances.length = 0;
 });
 
 describe("ExamView summary MC-only badge thresholds", () => {
@@ -322,5 +372,162 @@ describe("MdStudyEnginePlugin deleteResult and openQuizPicker", () => {
 
     expect(openHubSpy).toHaveBeenCalledTimes(1);
     expect(notices).toEqual(["All subjects are archived — restore one in the Study Hub."]);
+  });
+});
+
+describe("ExamView answer key on submit", () => {
+  it("fills in the answer key from the source questions and grades with it", async () => {
+    const session = makeKeylessSession(2);
+    session.answers[0]!.selected = ["A"];
+    session.answers[1]!.selected = ["A"];
+    const sources = new Map([
+      ["mc-q-1", makeMcQuestion("mc-q-1", [0])],
+      ["mc-q-2", makeMcQuestion("mc-q-2", [1])],
+    ]);
+    const { view, saveSessionFile } = createExamViewHarness(session, { sources });
+
+    await view.loadSessionByPath("sessions/mc-only.md");
+    await (view as unknown as ExamViewInternals).submitExam();
+
+    const saved = saveSessionFile.mock.calls[0]![1];
+    expect(saved.status).toBe("submitted");
+    expect(saved.answers.map((a) => a.correct)).toEqual([["A"], ["B"]]);
+    expect(saved.answers.map((a) => a.result)).toEqual(["correct", "incorrect"]);
+    expect(notices).toEqual(["Exam submitted! Multiple-choice questions have been auto-graded."]);
+  });
+
+  it("leaves MC answers without any key ungraded and says so", async () => {
+    const session = makeKeylessSession(1);
+    session.answers[0]!.selected = ["A"];
+    const { view } = createExamViewHarness(session);
+
+    await view.loadSessionByPath("sessions/mc-only.md");
+    await (view as unknown as ExamViewInternals).submitExam();
+
+    expect(session.answers[0]!.result).toBeNull();
+    expect(notices[1]).toContain("1 multiple-choice question was not auto-graded");
+    expect(notices[1]).toContain("mc-q-1");
+    expect(view.contentEl.textContent).toContain("Not auto-graded");
+  });
+
+  it("uses the source question to choose radio buttons or checkboxes while in progress", async () => {
+    const session = makeKeylessSession(3);
+    const sources = new Map([
+      ["mc-q-1", makeMcQuestion("mc-q-1", [0])],
+      ["mc-q-2", makeMcQuestion("mc-q-2", [0, 2])],
+      // mc-q-3: no source and no key in the note -> unknown, so don't restrict to one choice.
+    ]);
+    const { view } = createExamViewHarness(session, { sources });
+
+    await view.loadSessionByPath("sessions/mc-only.md");
+    const typeOf = (i: number) =>
+      view.contentEl.querySelector<HTMLInputElement>(`[data-question-index="${i}"] .mse-mc-option input`)
+        ?.type;
+    expect([typeOf(0), typeOf(1), typeOf(2)]).toEqual(["radio", "checkbox", "checkbox"]);
+    const cards = view.contentEl.querySelectorAll(".mse-question-card");
+    expect(cards[1]?.textContent).toContain("Multiple answers correct");
+    expect(cards[2]?.textContent).not.toContain("Multiple answers correct");
+    await view.discardWithoutSaving();
+  });
+});
+
+describe("ExamView follows renamed session notes", () => {
+  it("updates its path when the open session note is renamed or moved", async () => {
+    const session = makeMcSession(0, 1, "in_progress");
+    const { view, sessionFile, app } = createExamViewHarness(session);
+    await view.loadSessionByPath("sessions/mc-only.md");
+
+    sessionFile.path = "archive/2026/mc-only.md"; // Obsidian updates the TFile in place
+    (view as unknown as ExamViewInternals).handleFileRename(sessionFile, "sessions/mc-only.md");
+
+    expect(view.isShowingSession("archive/2026/mc-only.md")).toBe(true);
+    expect(view.isShowingSession("sessions/mc-only.md")).toBe(false);
+    expect(view.getState().sessionPath).toBe("archive/2026/mc-only.md");
+    expect(app.workspace.requestSaveLayout).toHaveBeenCalled();
+    await view.discardWithoutSaving();
+  });
+
+  it("matches by old path and ignores unrelated renames", async () => {
+    const session = makeMcSession(0, 1, "submitted");
+    const { view, app } = createExamViewHarness(session);
+    await view.loadSessionByPath("sessions/mc-only.md");
+    app.workspace.requestSaveLayout.mockClear();
+
+    const other = Object.assign(new TFile(), { path: "notes/b.md" });
+    (view as unknown as ExamViewInternals).handleFileRename(other, "notes/a.md");
+    expect(app.workspace.requestSaveLayout).not.toHaveBeenCalled();
+    expect(view.isShowingSession("sessions/mc-only.md")).toBe(true);
+
+    const moved = Object.assign(new TFile(), { path: "moved/mc-only.md" });
+    (view as unknown as ExamViewInternals).handleFileRename(moved, "sessions/mc-only.md");
+    expect(view.getState().sessionPath).toBe("moved/mc-only.md");
+  });
+
+  it("lets the plugin abort a renamed session's open tab", async () => {
+    const session = makeMcSession(0, 1, "in_progress");
+    const { view, sessionFile } = createExamViewHarness(session);
+    await view.loadSessionByPath("sessions/mc-only.md");
+    sessionFile.path = "moved/mc-only.md";
+    (view as unknown as ExamViewInternals).handleFileRename(sessionFile, "sessions/mc-only.md");
+
+    const detach = vi.fn();
+    const app = { workspace: { getLeavesOfType: () => [{ view, detach }] } };
+    const plugin = new MdStudyEnginePlugin(app as never, { version: "test" } as never);
+    plugin.vaultService = { trashInProgressSession: vi.fn(async () => {}) } as never;
+    await plugin.abortSession(sessionFile);
+
+    expect(detach).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ExamView unsaved answers on close", () => {
+  it("keeps answers that autosave refused to write and offers to overwrite or copy", async () => {
+    const session = makeMcSession(0, 1, "in_progress");
+    const { view, saveSessionFile } = createExamViewHarness(session, {
+      saveResult: (force) => (force ? { saved: true, content: "forced" } : { saved: false, content: "elsewhere" }),
+    });
+    await view.loadSessionByPath("sessions/mc-only.md");
+    (view as unknown as ExamViewInternals).scheduleAutosave();
+
+    await view.onClose();
+
+    expect(saveSessionFile).toHaveBeenCalledTimes(1);
+    expect(saveSessionFile.mock.calls[0]?.[2]?.force).toBe(false);
+    const recovery = noticeInstances.find((n) => typeof n.message !== "string")!;
+    expect(recovery).toBeDefined();
+    const fragment = recovery.message as DocumentFragment;
+    expect(fragment.textContent).toContain("Unsaved answers: MC Only Exam");
+    const buttons = Array.from(fragment.querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent)).toEqual(["Overwrite note with my answers", "Copy answers"]);
+
+    buttons[0]!.click();
+    await vi.waitFor(() => expect(recovery.hidden).toBe(true));
+    expect(saveSessionFile).toHaveBeenCalledTimes(2);
+    expect(saveSessionFile.mock.calls[1]?.[1]).toBe(session);
+    expect(saveSessionFile.mock.calls[1]?.[2]?.force).toBe(true);
+    expect(notices).toContain("Your answers were written to the session note.");
+  });
+
+  it("shows no recovery notice when there was nothing unsaved", async () => {
+    const session = makeMcSession(0, 1, "in_progress");
+    const { view } = createExamViewHarness(session, {
+      saveResult: () => ({ saved: false, content: "elsewhere" }),
+    });
+    await view.loadSessionByPath("sessions/mc-only.md");
+    await view.onClose();
+    expect(noticeInstances.some((n) => typeof n.message !== "string")).toBe(false);
+  });
+
+  it("offers recovery when switching the tab to another session after a conflict", async () => {
+    const session = makeMcSession(0, 1, "in_progress");
+    const { view } = createExamViewHarness(session, {
+      saveResult: () => ({ saved: false, content: "elsewhere" }),
+    });
+    await view.loadSessionByPath("sessions/mc-only.md");
+    (view as unknown as ExamViewInternals).scheduleAutosave();
+
+    await view.loadSessionByPath("sessions/mc-only.md");
+    expect(noticeInstances.some((n) => typeof n.message !== "string")).toBe(true);
+    await view.discardWithoutSaving();
   });
 });

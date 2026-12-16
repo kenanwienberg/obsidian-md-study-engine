@@ -29,8 +29,10 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 
 **Agent workflow**
 - **Study Hub and onboarding:** creates `FORMAT.md` and `AGENTS.md` (the contract your agent follows) plus an optional demo set, and offers ready-to-copy prompts.
+- **Installable agent skill:** ships [`.agents/skills/mockdown-exams/SKILL.md`](.agents/skills/mockdown-exams/SKILL.md) so compatible agents (Claude Code, Codex, Cursor, …) can load the full authoring, grading and drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
 - **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
 - **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
+- **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
 
 <details>
 <summary>More screenshots</summary>
@@ -116,8 +118,12 @@ Each question is a `##` heading with its ID, a few properties and `###` sections
 
 ## Usage
 
-### 1. Set up the agent files
-Open the Study Hub (graduation-cap icon in the ribbon). It creates `md-study-engine/FORMAT.md` and `md-study-engine/AGENTS.md` and can add a demo set. Point your agent at these two files.
+### 1. Set up the agent files (or install the skill)
+Open the Study Hub (graduation-cap icon in the ribbon). It creates `md-study-engine/FORMAT.md` and `md-study-engine/AGENTS.md` and can add a demo set. Point your agent at these two files — or install the bundled skill directly in your coding agent:
+
+```bash
+npx skills add kenanwienberg/obsidian-md-study-engine
+```
 
 ### 2. Let your agent create sets
 Ask your agent to turn your lecture notes into a set in `<subject>/quizzes/`. A complete example:
@@ -188,7 +194,7 @@ The results view shows your score, the agent's feedback per question and recomme
 
 ## Privacy and permissions
 
-- **Local only:** no network requests, no telemetry, no accounts or API keys.
+- **Local only:** no telemetry, no accounts or API keys, and no external servers. The one optional exception is the opt-in AnkiConnect push (off by default, desktop only): it sends your questions to the AnkiConnect add-on of your own Anki, by default at `http://127.0.0.1:8765` on your machine. Nothing is sent unless you click a push button or run the push command.
 - **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions and reviews wherever you keep them. It reads only notes with `exam:` frontmatter and writes only its own session notes, `FORMAT.md`, `AGENTS.md` and the optional demo set.
 - **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 - **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.

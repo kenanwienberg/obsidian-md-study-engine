@@ -16,6 +16,8 @@ import {
   type ReportedQuestion,
   type Review,
   type Session,
+  answerKeyForQuestion,
+  applyAnswerKey,
   computeSessionScore,
   deterministicShuffleOrder,
   extractMcPromptAndOptions,
@@ -24,10 +26,14 @@ import {
   formatNumber,
   formatReviewNotice,
   gradeMcAnswers,
+  isAnswered,
+  writeSession,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
+import { collectMistakeAnkiItems, weakQuestionIdsOfSession } from "../anki/ankiMistakes";
 import { ConfirmSubmitModal } from "./ConfirmSubmitModal";
 import { ExamClock } from "./examClock";
+import { showUnsavedAnswersNotice } from "./unsavedAnswersNotice";
 
 export const VIEW_TYPE_EXAM = "md-study-engine-exam-view";
 
@@ -49,7 +55,10 @@ interface QuestionDisplayContext {
   readonly promptMd: string;
   readonly canonicalOptions: readonly ResolvedMcOption[];
   readonly displayedOptions: readonly ResolvedMcOption[];
+  /** More than one option is correct (shows the "Multiple answers correct" hint). */
   readonly isMulti: boolean;
+  /** Checkboxes instead of radio buttons: multi-select, or unknown because no answer key is at hand. */
+  readonly allowMultiple: boolean;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -64,11 +73,16 @@ function formatClock(totalSeconds: number): string {
   return `${pad(mins)}:${pad(secs)}`;
 }
 
-function isAnswerFilled(answer: Answer): boolean {
-  if (answer.type === "mc") {
-    return answer.selected.length > 0;
+/**
+ * Number of correct MC options, taken from the source question when available. In-progress
+ * sessions carry no answer key, so without a source only older session notes still provide it;
+ * 0 means unknown.
+ */
+function correctOptionCount(answer: Answer, sourceQuestion: Question | null): number {
+  if (sourceQuestion && sourceQuestion.type === "mc") {
+    return answerKeyForQuestion(sourceQuestion).correct.length;
   }
-  return answer.answerText !== null && answer.answerText.trim() !== "";
+  return answer.correct.length;
 }
 
 /** Summary header badge class for a percentage score: green >= 75%, accent >= 50%, red < 50%. */
@@ -150,8 +164,8 @@ export class ExamView extends ItemView {
 
   getState(): ExamViewState {
     return {
-      sessionPath: this.sessionPath ?? undefined,
-      quizPath: this.quizPath,
+      sessionPath: this.sessionFile?.path ?? this.sessionPath ?? undefined,
+      quizPath: this.quizFile?.path ?? this.quizPath,
     };
   }
 
@@ -188,7 +202,12 @@ export class ExamView extends ItemView {
     this.registerEvent(this.app.vault.on("create", onVaultChange));
     this.registerEvent(this.app.vault.on("modify", onVaultChange));
     this.registerEvent(this.app.vault.on("delete", onVaultChange));
-    this.registerEvent(this.app.vault.on("rename", (file) => onVaultChange(file)));
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        this.handleFileRename(file, oldPath);
+        onVaultChange(file);
+      }),
+    );
   }
 
   async onClose(): Promise<void> {
@@ -199,6 +218,10 @@ export class ExamView extends ItemView {
     }
     if (this.session?.status === "in_progress") {
       await this.flushSave("auto");
+      // Still dirty: autosave refused to overwrite a note changed elsewhere. Don't drop the answers.
+      if (this.dirty && this.session && this.sessionFile) {
+        this.offerUnsavedAnswersRecovery(this.sessionFile, this.session);
+      }
     } else if (this.autosaveTimerId !== null) {
       window.clearTimeout(this.autosaveTimerId);
       this.autosaveTimerId = null;
@@ -206,8 +229,53 @@ export class ExamView extends ItemView {
     this.resetRenderComponent();
   }
 
+  private offerUnsavedAnswersRecovery(file: TFile, session: Session): void {
+    showUnsavedAnswersNotice(session.quizTitle, {
+      overwrite: async () => {
+        try {
+          const result = await this.plugin.vaultService.saveSessionFile(file, session, {
+            force: true,
+          });
+          return result.saved;
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          new Notice(`Failed to save exam session: ${msg}`);
+          return false;
+        }
+      },
+      copy: () => navigator.clipboard.writeText(writeSession(session)),
+    });
+  }
+
+  /** Follow the open session (and its source quiz) when the note is renamed or moved. */
+  private handleFileRename(file: unknown, oldPath: string): void {
+    if (!(file instanceof TFile)) {
+      return;
+    }
+    let changed = false;
+    if (file === this.sessionFile || oldPath === this.sessionPath) {
+      if (this.sessionFile && file !== this.sessionFile) {
+        // Keep conflict detection working for the file object the vault now reports.
+        const known = this.knownContent.get(this.sessionFile);
+        if (known !== undefined) this.knownContent.set(file, known);
+        this.sessionFile = file;
+      }
+      this.sessionPath = file.path;
+      changed = true;
+    }
+    if (file === this.quizFile || (this.quizPath !== null && oldPath === this.quizPath)) {
+      if (this.quizFile) this.quizFile = file;
+      this.quizPath = file.path;
+      changed = true;
+    }
+    if (changed) {
+      // Persist the new path in the saved workspace layout (restored after a restart).
+      this.app.workspace.requestSaveLayout();
+    }
+  }
+
   isShowingSession(path: string): boolean {
-    return this.sessionPath === path;
+    return this.sessionPath === path || (this.sessionFile !== null && this.sessionFile.path === path);
   }
 
   /**
@@ -249,7 +317,6 @@ export class ExamView extends ItemView {
       : "none";
     if (prevKey !== nextKey || this.reviewParseErrors.length > 0) {
       await this.renderCurrentMode();
-      this.plugin.refreshOpenHubViews();
     }
   }
 
@@ -273,7 +340,11 @@ export class ExamView extends ItemView {
     // Persist any previous dirty in-progress session before switching
     if (this.session && this.session.status === "in_progress" && this.sessionFile && this.dirty) {
       await this.flushSave("auto");
+      if (this.dirty) {
+        this.offerUnsavedAnswersRecovery(this.sessionFile, this.session);
+      }
     }
+    this.dirty = false;
     this.stopTimer();
 
     this.sessionPath = sessionPath;
@@ -321,23 +392,19 @@ export class ExamView extends ItemView {
       }
     }
 
-    if (!this.quiz) {
-      const found = await this.plugin.vaultService.findQuizById(session.quizId);
-      if (found) {
-        this.quizFile = found.file;
-        this.quiz = found.quiz;
-        this.quizPath = found.file.path;
-      }
-    }
-
     // Build source question lookup (handles both single-quiz and multi-quiz "custom" sessions)
     if (this.quiz) {
       for (const q of this.quiz.questions) {
         this.sourceQuestionsById.set(q.questionId, q);
       }
     } else {
-      const neededIds = new Set(session.answers.map((a) => a.questionId));
-      this.sourceQuestionsById = await this.plugin.vaultService.findQuestionsByIds(neededIds);
+      const sources = await this.plugin.vaultService.findSessionSources(session);
+      this.sourceQuestionsById = sources.questionsById;
+      if (sources.quiz && sources.quizFile) {
+        this.quizFile = sources.quizFile;
+        this.quiz = sources.quiz;
+        this.quizPath = sources.quizFile.path;
+      }
     }
 
     if (session.status === "submitted") {
@@ -348,6 +415,34 @@ export class ExamView extends ItemView {
     this.refreshTabHeader();
 
     await this.renderCurrentMode();
+  }
+
+  /** "Push mistakes to Anki (N)": missed, partial or guessed questions, each into its source deck. */
+  private renderAnkiMistakesButton(
+    container: HTMLElement,
+    session: Session,
+    review: Review | null,
+  ): void {
+    if (!this.plugin.isAnkiConnectAvailable()) return;
+    const count = weakQuestionIdsOfSession(session, review).length;
+    if (count === 0) return;
+    const row = container.createDiv({ cls: "mse-btn-row" });
+    const btn = row.createEl("button", {
+      text: `Push mistakes to Anki (${count})`,
+      cls: "mse-btn-sm",
+      attr: { title: "Push missed, partial and unsure questions to Anki as flashcards" },
+    });
+    btn.addEventListener("click", () => {
+      btn.disabled = true;
+      void (async () => {
+        const entries = await this.plugin.vaultService.discoverAllQuizzes();
+        const quizzes = entries.flatMap((e) => (e.quiz ? [e.quiz] : []));
+        const items = collectMistakeAnkiItems(session, review, this.sourceQuestionsById, quizzes);
+        await this.plugin.pushItemsToAnki(items, "your mistakes");
+      })().finally(() => {
+        btn.disabled = false;
+      });
+    });
   }
 
   private refreshTabHeader(): void {
@@ -411,6 +506,7 @@ export class ExamView extends ItemView {
           ).map((idx) => canonicalOptions[idx]!)
         : canonicalOptions;
 
+      const correctCount = answer.type === "mc" ? correctOptionCount(answer, sourceQuestion) : 0;
       return {
         index,
         num: index + 1,
@@ -419,7 +515,8 @@ export class ExamView extends ItemView {
         promptMd,
         canonicalOptions,
         displayedOptions,
-        isMulti: answer.correct.length > 1,
+        isMulti: correctCount > 1,
+        allowMultiple: correctCount !== 1,
       };
     });
   }
@@ -621,7 +718,7 @@ export class ExamView extends ItemView {
           const label = optionsGroup.createEl("label", { cls: "mse-mc-option" });
           const input = label.createEl("input", {
             attr: {
-              type: ctx.isMulti ? "checkbox" : "radio",
+              type: ctx.allowMultiple ? "checkbox" : "radio",
               name: `mse-mc-${answer.answerId}`,
               value: opt.letter,
             },
@@ -814,7 +911,7 @@ export class ExamView extends ItemView {
     const reportedIds = new Set(this.session.reported.map((r) => r.questionId));
 
     this.session.answers.forEach((answer, idx) => {
-      const filled = isAnswerFilled(answer);
+      const filled = isAnswered(answer);
       if (filled) {
         answered++;
       }
@@ -996,7 +1093,7 @@ export class ExamView extends ItemView {
     let answeredCount = 0;
 
     this.session.answers.forEach((answer, idx) => {
-      if (isAnswerFilled(answer)) {
+      if (isAnswered(answer)) {
         answeredCount++;
       } else {
         unansweredNumbers.push(idx + 1);
@@ -1026,6 +1123,8 @@ export class ExamView extends ItemView {
     this.stopTimer();
     this.syncTimingOntoSession();
     const beforeSubmit = JSON.parse(JSON.stringify(this.session)) as Session;
+    // The note only gets the answer key (MC letters, solutions, rubrics) now, at submission.
+    const ungradable = applyAnswerKey(this.session, this.sourceQuestionsById);
     gradeMcAnswers(this.session);
     this.session.status = "submitted";
     this.session.submittedAt = formatLocalIsoTimestamp(new Date());
@@ -1041,10 +1140,15 @@ export class ExamView extends ItemView {
     }
     this.refreshTabHeader();
     new Notice("Exam submitted! Multiple-choice questions have been auto-graded.");
+    if (ungradable.length > 0) {
+      new Notice(
+        `${ungradable.length} multiple-choice question${ungradable.length === 1 ? " was" : "s were"} not auto-graded: the source question could not be found in the vault (${ungradable.join(", ")}).`,
+        10000,
+      );
+    }
 
     await this.renderCurrentMode();
     this.plugin.refreshActiveBanner();
-    this.plugin.refreshOpenHubViews();
   }
 
   private handleKeydown(evt: KeyboardEvent): void {
@@ -1327,6 +1431,8 @@ export class ExamView extends ItemView {
       }
     }
 
+    this.renderAnkiMistakesButton(container, session, review);
+
     const sourcePath = this.getSourcePath();
     const reviewSourcePath = this.reviewFile?.path ?? sourcePath;
 
@@ -1388,7 +1494,13 @@ export class ExamView extends ItemView {
       });
 
       if (answer.type === "mc") {
-        if (answer.result === "correct") {
+        if (answer.result === null) {
+          left.createSpan({
+            cls: "mse-badge mse-badge-warn",
+            text: `Not auto-graded (max ${formatNumber(answer.maxPoints)} pts)`,
+            attr: { title: "No answer key: the source question was not found when this exam was submitted." },
+          });
+        } else if (answer.result === "correct") {
           left.createSpan({
             cls: "mse-badge mse-badge-ok",
             text: `Correct (${formatNumber(answer.maxPoints)} / ${formatNumber(answer.maxPoints)} pts)`,

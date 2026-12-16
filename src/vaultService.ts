@@ -1,5 +1,6 @@
 import { type App, TFile, TFolder, normalizePath } from "obsidian";
 import {
+  CUSTOM_QUIZ_ID,
   type FormatError,
   FormatException,
   type GradedAttemptSource,
@@ -16,12 +17,14 @@ import {
   computeSessionScore,
   createSessionFromQuiz,
   detectDocumentType,
+  documentTypeFromFrontmatter,
   formatLocalIsoTimestamp,
   generateSessionIdBase,
   parseQuiz,
   parseReview,
   parseSession,
   pickClosestPath,
+  sessionIdFromFrontmatter,
   writeSession,
 } from "./formats";
 import {
@@ -74,6 +77,20 @@ interface CachedSessionParse {
   readonly errors: readonly FormatError[] | null;
 }
 
+interface CachedQuizParse {
+  readonly mtime: number;
+  readonly size: number;
+  readonly quiz: Quiz | null;
+  readonly errors: readonly FormatError[];
+}
+
+/** Source quiz and questions of a session, used to render it and to fill in its answer key. */
+export interface SessionSources {
+  readonly quizFile: TFile | null;
+  readonly quiz: Quiz | null;
+  readonly questionsById: Map<string, Question>;
+}
+
 interface CachedReviewParse {
   readonly mtime: number;
   readonly size: number;
@@ -106,6 +123,8 @@ export class VaultService {
   private readonly sessionParseCache = new Map<string, CachedSessionParse>();
   /** Parsed review notes by path, keyed additionally by the session file they were validated against. */
   private readonly reviewParseCache = new Map<string, CachedReviewParse>();
+  /** Parsed quiz notes by path, reused while the file's mtime and size are unchanged. */
+  private readonly quizParseCache = new Map<string, CachedQuizParse>();
   /** Coalesces concurrent cold-cache scans (e.g. HubView's parallel queries) into a single pass. */
   private inFlightSessionScan: Promise<SessionFileEntry[]> | null = null;
 
@@ -198,64 +217,64 @@ export class VaultService {
     if (!cache) {
       return undefined;
     }
-    const fm = cache.frontmatter;
-    if (!fm) {
-      return null;
-    }
-    const raw: unknown = fm["exam"] !== undefined ? fm["exam"] : fm["lernapp"];
-    if (typeof raw !== "string") {
-      return null;
-    }
-    const trimmed = raw.trim();
-    if (trimmed === "sitzung") return "session";
-    if (trimmed === "bewertung") return "review";
-    if (trimmed === "fehlertypen") return "error_types";
-    if (trimmed === "auswertung") return "analytics";
-    return trimmed;
+    return documentTypeFromFrontmatter(cache.frontmatter);
   }
 
-  /** Discover and parse every quiz note across the entire vault. */
+  /** Document type from the metadata cache, or from the note's frontmatter if it isn't indexed yet. */
+  async readDocumentType(file: TFile): Promise<string | null> {
+    const cached = this.getCachedDocumentType(file);
+    if (cached !== undefined) {
+      return cached;
+    }
+    return detectDocumentType(await this.app.vault.cachedRead(file));
+  }
+
+  /**
+   * Whether `path` is a quiz, session or review note this service has parsed. Lets views react to
+   * deletes and renames, for which the metadata cache no longer knows the old path.
+   */
+  isKnownStudyPath(path: string): boolean {
+    return (
+      this.quizParseCache.has(path) ||
+      this.sessionParseCache.has(path) ||
+      this.reviewParseCache.has(path)
+    );
+  }
+
+  /**
+   * Discover and parse every quiz note across the entire vault. Unchanged notes come from an
+   * in-memory cache (checked by mtime and size), so repeated calls only re-parse edited quizzes.
+   */
   async discoverAllQuizzes(): Promise<QuizFileEntry[]> {
-    const markdownFiles = this.app.vault.getMarkdownFiles();
     const entries: QuizFileEntry[] = [];
+    const seen = new Set<string>();
 
-    for (const file of markdownFiles) {
+    for (const file of this.app.vault.getMarkdownFiles()) {
       const cachedType = this.getCachedDocumentType(file);
-      let isQuiz = cachedType === "quiz";
       let content: string | null = null;
-
-      // Fallback only when Obsidian's metadata cache hasn't indexed a file yet
       if (cachedType === undefined) {
+        // Fallback only when Obsidian's metadata cache hasn't indexed a file yet
         content = await this.app.vault.cachedRead(file);
-        isQuiz = detectDocumentType(content) === "quiz";
-      }
-
-      if (!isQuiz) {
+        if (detectDocumentType(content) !== "quiz") continue;
+      } else if (cachedType !== "quiz") {
         continue;
       }
 
-      if (content === null) {
-        content = await this.app.vault.cachedRead(file);
+      seen.add(file.path);
+      let cached = this.quizParseCache.get(file.path);
+      if (!cached || cached.mtime !== file.stat.mtime || cached.size !== file.stat.size) {
+        content ??= await this.app.vault.cachedRead(file);
+        const parsed = parseQuizContent(content, file.path);
+        cached = { mtime: file.stat.mtime, size: file.stat.size, ...parsed };
+        this.quizParseCache.set(file.path, cached);
       }
-
       const folder = file.parent?.path && file.parent.path !== "/" ? file.parent.path : "";
-      try {
-        const quiz = parseQuiz(content, file.path);
-        entries.push({ file, folder, quiz, errors: [] });
-      } catch (err: unknown) {
-        const errors =
-          err instanceof FormatException
-            ? err.errors
-            : [
-                {
-                  message: err instanceof Error ? err.message : String(err),
-                  path: file.path,
-                  line: null,
-                  questionId: null,
-                },
-              ];
-        entries.push({ file, folder, quiz: null, errors });
-      }
+      entries.push({ file, folder, quiz: cached.quiz, errors: cached.errors });
+    }
+
+    // Forget deleted, renamed or no-longer-quiz notes.
+    for (const path of this.quizParseCache.keys()) {
+      if (!seen.has(path)) this.quizParseCache.delete(path);
     }
 
     entries.sort((a, b) =>
@@ -282,57 +301,36 @@ export class VaultService {
 
   /** Parse a single quiz file strictly. */
   async loadQuizFile(file: TFile): Promise<{ quiz: Quiz | null; errors: readonly FormatError[] }> {
-    const content = await this.app.vault.read(file);
-    try {
-      return { quiz: parseQuiz(content, file.path), errors: [] };
-    } catch (err: unknown) {
-      if (err instanceof FormatException) {
-        return { quiz: null, errors: err.errors };
-      }
-      return {
-        quiz: null,
-        errors: [
-          {
-            message: err instanceof Error ? err.message : String(err),
-            path: file.path,
-            line: null,
-            questionId: null,
-          },
-        ],
-      };
-    }
-  }
-
-  /** Find a quiz note anywhere in the vault matching the given `quiz_id`. */
-  async findQuizById(quizId: string): Promise<{ file: TFile; quiz: Quiz } | null> {
-    const entries = await this.discoverAllQuizzes();
-    for (const entry of entries) {
-      if (entry.quiz && entry.quiz.quizId === quizId) {
-        return { file: entry.file, quiz: entry.quiz };
-      }
-    }
-    return null;
+    return parseQuizContent(await this.app.vault.read(file), file.path);
   }
 
   /**
-   * Look up individual source questions across all vault quizzes by `question_id`.
-   * Used by `ExamView` for `quiz_id: custom` sessions so MC explanations and shuffle settings resolve.
+   * Source quiz and questions of a session, in one pass over the vault's quizzes: the quiz with
+   * the session's `quiz_id`, or (mixed custom exams, deleted quizzes) each question found by
+   * `question_id` in any quiz.
    */
-  async findQuestionsByIds(questionIds: ReadonlySet<string>): Promise<Map<string, Question>> {
-    const found = new Map<string, Question>();
-    if (questionIds.size === 0) {
-      return found;
-    }
+  async findSessionSources(session: Session): Promise<SessionSources> {
     const entries = await this.discoverAllQuizzes();
+    if (session.quizId !== CUSTOM_QUIZ_ID) {
+      const match = entries.find((entry) => entry.quiz?.quizId === session.quizId);
+      if (match?.quiz) {
+        return {
+          quizFile: match.file,
+          quiz: match.quiz,
+          questionsById: new Map(match.quiz.questions.map((q) => [q.questionId, q])),
+        };
+      }
+    }
+    const needed = new Set(session.answers.map((a) => a.questionId));
+    const questionsById = new Map<string, Question>();
     for (const entry of entries) {
-      if (!entry.quiz) continue;
-      for (const question of entry.quiz.questions) {
-        if (questionIds.has(question.questionId) && !found.has(question.questionId)) {
-          found.set(question.questionId, question);
+      for (const question of entry.quiz?.questions ?? []) {
+        if (needed.has(question.questionId) && !questionsById.has(question.questionId)) {
+          questionsById.set(question.questionId, question);
         }
       }
     }
-    return found;
+    return { quizFile: null, quiz: null, questionsById };
   }
 
   /**
@@ -572,12 +570,7 @@ export class VaultService {
   }
 
   private getCachedSessionId(file: TFile): string | null {
-    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
-    if (typeof sid === "string" && sid.trim().length > 0) {
-      return sid.trim();
-    }
-    return null;
+    return sessionIdFromFrontmatter(this.app.metadataCache.getFileCache(file)?.frontmatter);
   }
 
   /** Every session ID already used by a session or review note anywhere in the vault. */
@@ -833,6 +826,30 @@ export class VaultService {
       studyFolder: paths.studyFolder,
       created,
       skipped,
+    };
+  }
+}
+
+function parseQuizContent(
+  content: string,
+  path: string,
+): { quiz: Quiz | null; errors: readonly FormatError[] } {
+  try {
+    return { quiz: parseQuiz(content, path), errors: [] };
+  } catch (err: unknown) {
+    if (err instanceof FormatException) {
+      return { quiz: null, errors: err.errors };
+    }
+    return {
+      quiz: null,
+      errors: [
+        {
+          message: err instanceof Error ? err.message : String(err),
+          path,
+          line: null,
+          questionId: null,
+        },
+      ],
     };
   }
 }

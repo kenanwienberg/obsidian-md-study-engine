@@ -4,6 +4,20 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 
 ## [Unreleased]
 
+### Added
+- **Optional AnkiConnect push (desktop, off by default):** Enable AnkiConnect in plugin settings to push a full quiz set (from the Study Hub, note cover/banner, or the *Push quiz set to Anki* command) or only the missed/weak questions from an exam result straight to a running Anki instance. Uses Obsidian's `requestUrl` (no CORS setup needed), creates a language-independent `Mockdown Exams` note type, updates existing notes in place via `mse-id:<question_id>` tags without writing IDs into your notes (keeping review/FSRS history intact), supports an optional root deck prefix, and can trigger AnkiWeb sync afterwards.
+- **Installable AI agent skill:** Added `.agents/skills/mockdown-exams/SKILL.md` (with `references/format.md`) so coding agents can install the authoring, grading, and follow-up drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
+
+### Changed
+- **In-progress session notes no longer contain the answers.** MC answer letters (`correct`), `### Reference Solution` and `### Grading Rubric` are now copied from the source quiz when you submit, so opening the raw note during a run (preview, search, another plugin) can't spoil it. Submitted sessions look exactly as before, so agent grading is unchanged. Older in-progress sessions that already contain the answers keep working. If an MC question's source can't be found at submit, it is marked **Not auto-graded** instead of counted wrong. FORMAT.md describes this for new vaults; existing FORMAT.md files are not rewritten.
+- **The Study Hub updates by itself** when quizzes, sessions or reviews change (for example when your agent writes a review), keeping scroll position and filter focus. Hidden hub tabs catch up when shown.
+
+### Fixed
+- **No flash of solutions in notes Obsidian hasn't indexed yet** (just created, or opened at startup): the spoiler cover now goes up first and is lifted only once the note is known not to be an open quiz or in-progress session.
+- **Renaming or moving an open session note** no longer leaves the exam tab pointing at the old path: abort and delete find the tab, and the restored workspace opens the right note.
+- **Answers are no longer dropped silently on close** when autosave was blocked because the session note changed elsewhere: a sticky notice offers **Overwrite note with my answers** or **Copy answers**.
+- **Faster hub and exam loading:** parsed quiz notes are cached until they change, and opening a mixed custom exam scans the vault's quizzes once instead of twice.
+
 ## [0.3.3] - 2026-12-16
 
 ### Added

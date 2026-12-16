@@ -142,6 +142,41 @@ export function parseFrontmatter(
   return { data: data as Record<string, unknown>, body };
 }
 
+/**
+ * Canonical document type of an `exam:` (or legacy `lernapp:`) frontmatter value, with legacy
+ * German names mapped (`sitzung` -> `session`, ...). `null` when it is not a string.
+ */
+export function normalizeDocumentType(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const raw = value.trim();
+  return Object.prototype.hasOwnProperty.call(LEGACY_DOC_TYPE_MAP, raw)
+    ? LEGACY_DOC_TYPE_MAP[raw]!
+    : raw;
+}
+
+/** Document type declared in parsed frontmatter (`exam`, falling back to legacy `lernapp`). */
+export function documentTypeFromFrontmatter(
+  fm: Readonly<Record<string, unknown>> | null | undefined,
+): string | null {
+  if (!fm) {
+    return null;
+  }
+  return normalizeDocumentType(fm["exam"] !== undefined ? fm["exam"] : fm["lernapp"]);
+}
+
+/** Non-empty `session_id` (or legacy `sitzung_id`) from parsed frontmatter, trimmed. */
+export function sessionIdFromFrontmatter(
+  fm: Readonly<Record<string, unknown>> | null | undefined,
+): string | null {
+  const sid: unknown = fm?.["session_id"] ?? fm?.["sitzung_id"];
+  if (typeof sid === "string" && sid.trim().length > 0) {
+    return sid.trim();
+  }
+  return null;
+}
+
 export function detectDocumentType(text: string): string | null {
   let fm: Record<string, unknown>;
   try {
@@ -152,13 +187,7 @@ export function detectDocumentType(text: string): string | null {
     }
     throw exc;
   }
-
-  const value = fm["exam"] !== undefined ? fm["exam"] : fm["lernapp"];
-  if (typeof value !== "string") {
-    return null;
-  }
-  const raw = value.trim();
-  return LEGACY_DOC_TYPE_MAP[raw] ?? raw;
+  return documentTypeFromFrontmatter(fm);
 }
 
 function escapeRegExp(str: string): string {

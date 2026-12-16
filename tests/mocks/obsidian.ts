@@ -72,6 +72,22 @@ export function installObsidianDomHelpers(): void {
   proto["setAttr"] = function (this: HTMLElement, k: string, v: string) {
     this.setAttribute(k, v);
   };
+  // Obsidian's global element factories (detached elements).
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals["createEl"] = (tag: string, info?: ElInfo | string) => {
+    const el = document.createElement(tag);
+    applyInfo(el, info);
+    return el;
+  };
+  globals["createDiv"] = (info?: ElInfo | string) =>
+    (globals["createEl"] as (t: string, i?: ElInfo | string) => HTMLElement)("div", info);
+  globals["createSpan"] = (info?: ElInfo | string) =>
+    (globals["createEl"] as (t: string, i?: ElInfo | string) => HTMLElement)("span", info);
+  globals["createFragment"] = () => document.createDocumentFragment();
+  // Tests hide a view by setting `display: none` on it.
+  proto["isShown"] = function (this: HTMLElement) {
+    return this.style.display !== "none";
+  };
 }
 
 export class Modal {
@@ -101,7 +117,14 @@ export class Modal {
 }
 
 export class Notice {
-  constructor(public message: string) {}
+  hidden = false;
+  constructor(
+    public message: string | DocumentFragment,
+    public duration?: number,
+  ) {}
+  hide(): void {
+    this.hidden = true;
+  }
 }
 
 export class TFile {}
@@ -129,9 +152,30 @@ export class ItemView {
     this.contentEl = document.createElement("div");
     this.containerEl.appendChild(this.contentEl);
   }
+  /** The real one unregisters the event on unload; views under test are never unloaded. */
+  registerEvent(_ref: unknown): void {}
 }
 
 /** No-op icon renderer; records the icon name for assertions. */
 export function setIcon(el: HTMLElement, icon: string): void {
   el.setAttribute("data-icon", icon);
+}
+
+/** Desktop by default; tests may flip these flags. */
+export const Platform = { isDesktopApp: true, isMobile: false };
+
+type RequestUrlParam = { url: string; method?: string; body?: string; throw?: boolean };
+type RequestUrlResponse = { status: number; text: string; json: unknown };
+let requestUrlHandler: (param: RequestUrlParam) => Promise<RequestUrlResponse> = () =>
+  Promise.reject(new Error("requestUrl is not mocked"));
+
+/** Tests install their own handler; the default rejects like an unreachable host. */
+export function setRequestUrlHandler(
+  handler: (param: RequestUrlParam) => Promise<RequestUrlResponse>,
+): void {
+  requestUrlHandler = handler;
+}
+
+export function requestUrl(param: RequestUrlParam): Promise<RequestUrlResponse> {
+  return requestUrlHandler(param);
 }

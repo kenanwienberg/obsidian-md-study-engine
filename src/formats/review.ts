@@ -6,6 +6,7 @@ import {
   checkFormatVersion,
   createFormatError,
   formatNumber,
+  normalizeDocumentType,
   parseFrontmatter,
   parsePointsValue,
   parseProperty,
@@ -89,7 +90,7 @@ export function parseReview(
   const errors: FormatError[] = [];
 
   const docType = hasOwn(fm, "exam") ? fm["exam"] : fm["lernapp"];
-  if (docType !== "review" && docType !== "bewertung") {
+  if (normalizeDocumentType(docType) !== "review") {
     errors.push(
       createFormatError(
         `Frontmatter must contain 'exam: review' (found: ${JSON.stringify(docType)}).`,

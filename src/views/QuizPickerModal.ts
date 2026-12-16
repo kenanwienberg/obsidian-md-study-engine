@@ -1,5 +1,5 @@
 import { type App, type FuzzyMatch, FuzzySuggestModal } from "obsidian";
-import { formatNumber } from "../formats";
+import { formatNumber, isAnswered } from "../formats";
 import type { QuizFileEntry, SessionFileEntry } from "../vaultService";
 
 export class QuizPickerModal extends FuzzySuggestModal<QuizFileEntry> {
@@ -107,11 +107,7 @@ export class SessionPickerModal extends FuzzySuggestModal<SessionFileEntry> {
     });
 
     if (item.session) {
-      const answered = item.session.answers.filter((a) =>
-        a.type === "mc"
-          ? a.selected.length > 0
-          : a.answerText !== null && a.answerText.trim() !== "",
-      ).length;
+      const answered = item.session.answers.filter(isAnswered).length;
       topRow.createSpan({
         cls: "mse-badge mse-badge-warn",
         text: `${answered} / ${item.session.answers.length} answered`,

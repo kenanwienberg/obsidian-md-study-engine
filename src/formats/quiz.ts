@@ -8,6 +8,7 @@ import {
   checkFormatVersion,
   createFormatError,
   mergeTags,
+  normalizeDocumentType,
   parseFrontmatter,
   parseNumber,
   parseProperty,
@@ -95,7 +96,7 @@ export function parseQuiz(text: string, path: string | null = null): Quiz {
   // Obsidian's Properties) are ignored instead of making the whole set invalid.
 
   const docType = hasOwn(fm, "exam") ? fm["exam"] : fm["lernapp"];
-  if (docType !== "quiz") {
+  if (normalizeDocumentType(docType) !== "quiz") {
     errors.push(
       createFormatError(
         `Frontmatter must contain 'exam: quiz' (found: ${JSON.stringify(docType)}).`,

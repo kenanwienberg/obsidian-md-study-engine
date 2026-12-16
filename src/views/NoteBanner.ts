@@ -6,6 +6,8 @@ import {
   type Session,
   computeSessionScore,
   formatNumber,
+  isAnswered,
+  normalizeSessionStatus,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
 import { buildFixQuizPrompt } from "../templates/agentFiles";
@@ -59,6 +61,27 @@ function mountImmediateShield(view: MarkdownView, label: string): HTMLElement {
   return overlay;
 }
 
+/** Small "Push to Anki" button for quiz notes; only shown when AnkiConnect is enabled (desktop). */
+function addAnkiButton(
+  plugin: MdStudyEnginePlugin,
+  actions: HTMLElement,
+  quiz: Quiz,
+  cls = "",
+): void {
+  if (!plugin.isAnkiConnectAvailable()) return;
+  const btn = actions.createEl("button", {
+    text: "Push to Anki",
+    cls,
+    attr: { title: "Push this set's questions to Anki as flashcards" },
+  });
+  btn.addEventListener("click", () => {
+    btn.disabled = true;
+    void plugin.pushQuizToAnki(quiz).finally(() => {
+      btn.disabled = false;
+    });
+  });
+}
+
 export async function renderNoteBanner(
   plugin: MdStudyEnginePlugin,
   view: MarkdownView,
@@ -70,14 +93,26 @@ export async function renderNoteBanner(
   const isStale = (): boolean =>
     bannerTokens.get(view) !== token || view.file?.path !== file.path;
 
-  const docType = plugin.vaultService.getCachedDocumentType(file);
+  const coverEnabled = plugin.settings.hideQuizSourceByDefault;
+  const userRevealed = isFileRevealed(view, file.path);
+
+  let docType = plugin.vaultService.getCachedDocumentType(file);
+  if (docType === undefined) {
+    // Not indexed by the metadata cache yet (just created, or opened right at startup). It may be
+    // a quiz or session full of answers: cover first, then read the frontmatter from disk.
+    if (coverEnabled && !userRevealed) {
+      clearNoteBanner(view);
+      mountImmediateShield(view, "Loading");
+    }
+    docType = await plugin.vaultService.readDocumentType(file);
+    if (isStale()) {
+      return;
+    }
+  }
   if (docType !== "quiz" && docType !== "session" && docType !== "review") {
     clearNoteChrome(view);
     return;
   }
-
-  const coverEnabled = plugin.settings.hideQuizSourceByDefault;
-  const userRevealed = isFileRevealed(view, file.path);
 
   if (docType === "quiz") {
     // Mount opaque shield synchronously BEFORE reading disk so raw answers never flash on screen
@@ -104,11 +139,7 @@ export async function renderNoteBanner(
       const match = inProgress.find((s) => s.session?.quizId === quiz.quizId);
       if (match?.session) {
         resumableSessionFile = match.file;
-        const answered = match.session.answers.filter((a) =>
-          a.type === "mc"
-            ? a.selected.length > 0
-            : a.answerText !== null && a.answerText.trim() !== "",
-        ).length;
+        const answered = match.session.answers.filter(isAnswered).length;
         resumableProgressText = `${answered}/${match.session.answers.length} answered`;
       }
     }
@@ -163,11 +194,13 @@ export async function renderNoteBanner(
   }
 
   // docType === "session"
-  const cachedFm = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
-  const rawStatus = typeof cachedFm?.["status"] === "string" ? cachedFm["status"].trim() : "";
-  const isLikelyInProgress = rawStatus === "in_progress" || rawStatus === "in_bearbeitung";
+  // Keep the cover up unless the cache already says the session was submitted: an unindexed or
+  // unreadable status may still be an in-progress run (older session notes contain solutions).
+  const cachedStatus = normalizeSessionStatus(
+    plugin.app.metadataCache.getFileCache(file)?.frontmatter?.["status"],
+  );
 
-  if (coverEnabled && !userRevealed && isLikelyInProgress) {
+  if (coverEnabled && !userRevealed && cachedStatus !== "submitted") {
     clearNoteBanner(view);
     mountImmediateShield(view, "Exam in Progress");
   } else {
@@ -282,6 +315,8 @@ function renderQuizCover(
       void plugin.startNewExamFromQuizFile(file);
     });
 
+    addAnkiButton(plugin, actions, quiz);
+
     if (resumableFile) {
       const resumeBtn = actions.createEl("button", {
         text: `Resume in-progress attempt (${resumableProgress ?? "draft"})`,
@@ -392,11 +427,7 @@ function renderInProgressSessionCover(
 
   card.createEl("h1", { cls: "mse-cover-title", text: session.quizTitle });
 
-  const answered = session.answers.filter((a) =>
-    a.type === "mc"
-      ? a.selected.length > 0
-      : a.answerText !== null && a.answerText.trim() !== "",
-  ).length;
+  const answered = session.answers.filter(isAnswered).length;
 
   const stats = card.createDiv({ cls: "mse-cover-stats" });
 
@@ -488,6 +519,8 @@ function renderRawQuizBanner(
         void renderNoteBanner(plugin, view, file);
       });
     }
+
+    addAnkiButton(plugin, actions, quiz, "mse-btn-sm");
 
     const startBtn = actions.createEl("button", {
       text: "Start mock exam",
@@ -593,11 +626,7 @@ function renderRawSessionBanner(
   if (session.status === "in_progress") {
     left.createSpan({ cls: "mse-badge mse-badge-warn", text: "Exam in progress" });
     left.createSpan({ cls: "mse-note-banner-title", text: session.quizTitle });
-    const answered = session.answers.filter((a) =>
-      a.type === "mc"
-        ? a.selected.length > 0
-        : a.answerText !== null && a.answerText.trim() !== "",
-    ).length;
+    const answered = session.answers.filter(isAnswered).length;
     left.createSpan({
       cls: "mse-muted",
       text: `${answered} / ${session.answers.length} answered`,

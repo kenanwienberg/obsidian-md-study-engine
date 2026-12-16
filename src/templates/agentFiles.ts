@@ -469,10 +469,11 @@ Sessions are generated and updated exclusively by the Obsidian plugin (**never e
 
 - **Frontmatter:** \`exam: session\`, \`format: 1\`, \`session_id\`, \`quiz_id\`, \`quiz_title\`, \`mode: exam\`, \`status: in_progress | submitted\`, \`started_at\`, \`submitted_at\`, optional \`time_min\`, \`duration_s\`, \`overtime_s\`.
 - **Per-answer sections (\`## <answer_id>\`, e.g. \`2026-12-16_1803_web-sec-01#002\`):**
-  - Properties: \`question_id\`, \`type\` (\`mc\` | \`free\` | \`card\`), \`tags\`, \`max_points\`, optional \`reference\`, \`duration_s\`; for \`mc\`: \`selected\`, \`correct\`, \`result\` (\`correct\` | \`incorrect\`), optional \`guessed: yes\`.
+  - Properties: \`question_id\`, \`type\` (\`mc\` | \`free\` | \`card\`), \`tags\`, \`max_points\`, optional \`reference\`, \`duration_s\`; for \`mc\`: \`selected\`, \`correct\`, \`result\` (\`correct\` | \`incorrect\`; missing if the source question could not be found to grade it), optional \`guessed: yes\`.
   - \`### Question\`: snapshot of the question prompt (for \`mc\`, options are listed in canonical \`A..I\` order).
   - \`### Answer\` (for \`free\` and \`card\`): the student's response encoded losslessly as a Markdown blockquote (\`> ...\`), or \`> _(no answer)_\` if left blank.
   - \`### Reference Solution\` & optional \`### Grading Rubric\`: copied from the source quiz so an AI agent can grade the session self-contained.
+  - **Answer key only after submission:** while \`status: in_progress\`, the note has no \`correct\`, \`### Reference Solution\` or \`### Grading Rubric\` (so the open note can't spoil the exam). The plugin copies them from the source quiz when the session is submitted. Older in-progress sessions that already contain them stay valid.
 - **Trailing sections:** optional \`## Reported Questions\` (learner flags for unclear/broken prompts) and \`## Summary\` (MC auto-grade tally and count of open answers awaiting review).
 
 ---

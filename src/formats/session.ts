@@ -8,6 +8,7 @@ import {
   createFormatError,
   formatNumber,
   formatYamlValue,
+  normalizeDocumentType,
   parseFrontmatter,
   parseNumber,
   parseProperty,
@@ -69,6 +70,62 @@ const RESULT_ALIAS_MAP: Readonly<Record<string, McResult>> = {
 
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/** Canonical session status for a frontmatter `status` value (legacy German names included). */
+export function normalizeSessionStatus(value: unknown): SessionStatus | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const raw = value.trim();
+  return hasOwn(STATUS_ALIAS_MAP, raw) ? STATUS_ALIAS_MAP[raw]! : null;
+}
+
+/** The parts of an answer that reveal the solution: MC answer letters, reference solution, rubric. */
+export interface AnswerKey {
+  readonly correct: string[];
+  readonly solutionMd: string | null;
+  readonly rubricMd: string | null;
+}
+
+/** Answer key of a source question, in the shape stored on a submitted session answer. */
+export function answerKeyForQuestion(question: Question): AnswerKey {
+  if (question.type === "mc") {
+    return {
+      correct: question.options
+        .map((opt, optIdx) => (opt.correct ? MC_LETTERS[optIdx]! : null))
+        .filter((letter): letter is string => letter !== null),
+      solutionMd: null,
+      rubricMd: null,
+    };
+  }
+  return { correct: [], solutionMd: question.solutionMd, rubricMd: question.rubricMd };
+}
+
+/**
+ * Copy the answer key from the source questions onto every answer, right before grading.
+ * In-progress session notes carry no answer key (so the note itself cannot spoil the exam);
+ * sessions written by older versions do, and keep it when their source question is gone.
+ * Returns the question IDs of MC answers that still have no key and so cannot be auto-graded.
+ */
+export function applyAnswerKey(
+  session: Session,
+  sourceQuestionsById: ReadonlyMap<string, Question>,
+): string[] {
+  const ungradable: string[] = [];
+  for (const answer of session.answers) {
+    const source = sourceQuestionsById.get(answer.questionId);
+    if (source && source.type === answer.type) {
+      const key = answerKeyForQuestion(source);
+      answer.correct = [...key.correct];
+      answer.solutionMd = key.solutionMd;
+      answer.rubricMd = key.rubricMd;
+    }
+    if (answer.type === "mc" && answer.correct.length === 0) {
+      ungradable.push(answer.questionId);
+    }
+  }
+  return ungradable;
 }
 
 export function encodeAnswerQuote(text: string | null): string {
@@ -173,58 +230,40 @@ export function extractMcPromptAndOptions(
   };
 }
 
+/**
+ * Build a new `in_progress` session from a quiz. By default the answers carry no answer key
+ * (`correct`, reference solution, rubric): it is added from the source quiz on submit via
+ * `applyAnswerKey`, so an in-progress session note never contains the solutions.
+ */
 export function createSessionFromQuiz(
   quiz: Quiz,
   sessionId: string,
   startedAt: string,
   mode: SessionMode = "exam",
   appVersion: string = DEFAULT_APP_VERSION,
+  options: { readonly includeAnswerKey?: boolean } = {},
 ): Session {
   const answers: Answer[] = quiz.questions.map((question, idx) => {
-    const answerId = `${sessionId}#${String(idx + 1).padStart(3, "0")}`;
-    if (question.type === "mc") {
-      const questionCopyMd = formatMcQuestionCopy(question);
-      const correct = question.options
-        .map((opt, optIdx) => (opt.correct ? MC_LETTERS[optIdx]! : null))
-        .filter((letter): letter is string => letter !== null);
-
-      return {
-        answerId,
-        questionId: question.questionId,
-        type: "mc",
-        questionCopyMd,
-        tags: [...question.tags],
-        maxPoints: question.points,
-        reference: question.reference,
-        durationS: null,
-        answerText: null,
-        selected: [],
-        correct,
-        result: null,
-        selfRating: null,
-        guessed: false,
-        solutionMd: null,
-        rubricMd: null,
-      };
-    }
-
+    const key: AnswerKey = options.includeAnswerKey
+      ? answerKeyForQuestion(question)
+      : { correct: [], solutionMd: null, rubricMd: null };
     return {
-      answerId,
+      answerId: `${sessionId}#${String(idx + 1).padStart(3, "0")}`,
       questionId: question.questionId,
       type: question.type,
-      questionCopyMd: question.questionMd,
+      questionCopyMd: question.type === "mc" ? formatMcQuestionCopy(question) : question.questionMd,
       tags: [...question.tags],
       maxPoints: question.points,
       reference: question.reference,
       durationS: null,
       answerText: null,
       selected: [],
-      correct: [],
+      correct: [...key.correct],
       result: null,
       selfRating: null,
       guessed: false,
-      solutionMd: question.solutionMd,
-      rubricMd: question.rubricMd,
+      solutionMd: key.solutionMd,
+      rubricMd: key.rubricMd,
     };
   });
 
@@ -247,16 +286,22 @@ export function createSessionFromQuiz(
   };
 }
 
-/** Auto-grade all MC answers deterministically (exact match required for multi-select). */
+/**
+ * Auto-grade all MC answers deterministically (exact match required for multi-select).
+ * An MC answer without an answer key (source question not found) stays ungraded (`result: null`).
+ */
 export function gradeMcAnswers(session: Session): void {
   for (const answer of session.answers) {
     if (answer.type !== "mc") {
       continue;
     }
+    if (answer.correct.length === 0) {
+      answer.result = null;
+      continue;
+    }
     const sel = [...answer.selected].sort();
     const cor = [...answer.correct].sort();
-    const exactMatch =
-      cor.length > 0 && sel.length === cor.length && sel.every((val, i) => val === cor[i]);
+    const exactMatch = sel.length === cor.length && sel.every((val, i) => val === cor[i]);
     answer.result = exactMatch ? "correct" : "incorrect";
   }
 }
@@ -335,7 +380,7 @@ export function parseSession(text: string, path: string | null = null): Session 
   const errors: FormatError[] = [];
 
   const docType = hasOwn(fm, "exam") ? fm["exam"] : fm["lernapp"];
-  if (docType !== "session" && docType !== "sitzung") {
+  if (normalizeDocumentType(docType) !== "session") {
     errors.push(
       createFormatError(
         `Frontmatter must contain 'exam: session' (found: ${JSON.stringify(docType)}).`,
@@ -375,7 +420,8 @@ export function parseSession(text: string, path: string | null = null): Session 
 
   const statusRaw = scalarToString(fm["status"]).trim();
   let status: SessionStatus = "in_progress";
-  if (STATUS_ALIAS_MAP[statusRaw] === undefined) {
+  const normalizedStatus = normalizeSessionStatus(statusRaw);
+  if (normalizedStatus === null) {
     errors.push(
       createFormatError(
         `Invalid status '${statusRaw}' (allowed: in_progress, submitted).`,
@@ -384,7 +430,7 @@ export function parseSession(text: string, path: string | null = null): Session 
       ),
     );
   } else {
-    status = STATUS_ALIAS_MAP[statusRaw]!;
+    status = normalizedStatus;
   }
 
   const subRaw = hasOwn(fm, "submitted_at") ? fm["submitted_at"] : fm["abgabe"];
