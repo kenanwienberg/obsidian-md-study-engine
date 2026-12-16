@@ -73,7 +73,7 @@ export class ValidationModal extends Modal {
 
       const copyBtn = groupActions.createEl("button", {
         text: "Copy fix prompt for agent",
-        cls: "mod-cta mse-btn-sm",
+        cls: "mse-btn-tinted mse-btn-sm",
       });
       copyBtn.addEventListener("click", () => {
         void (async () => {

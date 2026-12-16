@@ -161,6 +161,60 @@ export function setIcon(el: HTMLElement, icon: string): void {
   el.setAttribute("data-icon", icon);
 }
 
+export interface MockMenuItem {
+  title: string;
+  icon: string;
+  onClickCallback?: () => void;
+  setTitle(title: string): this;
+  setIcon(icon: string): this;
+  onClick(cb: () => void): this;
+}
+
+/** Minimal Obsidian Menu mock; exposes the last opened menu so tests can inspect/invoke items. */
+export class Menu {
+  static lastOpened: Menu | null = null;
+  static reset(): void {
+    Menu.lastOpened = null;
+  }
+  readonly items: MockMenuItem[] = [];
+
+  addItem(cb: (item: MockMenuItem) => void): this {
+    const item: MockMenuItem = {
+      title: "",
+      icon: "",
+      setTitle(title: string) {
+        this.title = title;
+        return this;
+      },
+      setIcon(icon: string) {
+        this.icon = icon;
+        return this;
+      },
+      onClick(fn: () => void) {
+        this.onClickCallback = fn;
+        return this;
+      },
+    };
+    cb(item);
+    this.items.push(item);
+    return this;
+  }
+
+  addSeparator(): this {
+    return this;
+  }
+
+  showAtMouseEvent(_evt: MouseEvent): this {
+    Menu.lastOpened = this;
+    return this;
+  }
+
+  showAtPosition(_pos: { x: number; y: number }): this {
+    Menu.lastOpened = this;
+    return this;
+  }
+}
+
 /** Desktop by default; tests may flip these flags. */
 export const Platform = { isDesktopApp: true, isMobile: false };
 

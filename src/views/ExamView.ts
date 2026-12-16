@@ -3,6 +3,7 @@ import {
   ItemView,
   MarkdownRenderer,
   Notice,
+  setIcon,
   TFile,
   type ViewStateResult,
   type WorkspaceLeaf,
@@ -597,10 +598,14 @@ export class ExamView extends ItemView {
     this.saveStatusEl = controls.createSpan({ cls: "mse-save-status", text: "Saved" });
 
     const abortBtn = controls.createEl("button", {
-      text: "✕",
       cls: "mse-btn-sm mse-abort-btn",
-      attr: { title: "Abort without grading (deletes this session)", "aria-label": "Abort run" },
+      attr: {
+        type: "button",
+        title: "Abort without grading (deletes this session)",
+        "aria-label": "Abort exam",
+      },
     });
+    setIcon(abortBtn, "x");
     abortBtn.addEventListener("click", () => {
       if (this.sessionFile) {
         this.plugin.confirmAbortSession(this.sessionFile, session.quizTitle);
@@ -609,8 +614,8 @@ export class ExamView extends ItemView {
 
     const saveBtn = controls.createEl("button", {
       text: "Save",
-      cls: "mse-btn-sm",
-      attr: { title: "Save now (Cmd/Ctrl+S)" },
+      cls: "mse-btn-sm mse-btn-ghost",
+      attr: { type: "button", title: "Save now (Cmd/Ctrl+S)" },
     });
     saveBtn.addEventListener("click", () => {
       void this.flushSave("manual");
@@ -644,7 +649,13 @@ export class ExamView extends ItemView {
       });
       pill.addEventListener("click", () => {
         this.setActiveQuestion(ctx.index);
-        this.questionSections[ctx.index]?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const reduceMotion =
+          typeof window !== "undefined" &&
+          window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        this.questionSections[ctx.index]?.scrollIntoView({
+          behavior: reduceMotion ? "auto" : "smooth",
+          block: "start",
+        });
       });
       this.navButtons.push(pill);
     }
@@ -894,7 +905,13 @@ export class ExamView extends ItemView {
     }
     this.activeQuestionIndex = index;
     this.navButtons.forEach((btn, i) => {
-      btn.toggleClass("is-active", i === index);
+      const active = i === index;
+      btn.toggleClass("is-active", active);
+      if (active) {
+        btn.setAttribute("aria-current", "step");
+      } else {
+        btn.removeAttribute("aria-current");
+      }
     });
     this.questionSections.forEach((section, i) => {
       section.toggleClass("is-active", i === index);

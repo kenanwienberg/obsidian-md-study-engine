@@ -1,4 +1,4 @@
-import { ItemView, Notice, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Notice, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
 import {
   type AnkiSnapshot,
   type AttemptOutcome,
@@ -17,7 +17,6 @@ import {
   formatCountdown,
   formatCoverage,
   formatNumber,
-  formatReadinessPill,
   formatRelativeAge,
   GREEN_MIN_COVERAGE,
   groupBySubject,
@@ -327,40 +326,49 @@ export class HubView extends ItemView {
     this.contentEl.empty();
     const container = this.contentEl.createDiv({ cls: "mse-exam-container mse-hub-root" });
 
-    // Header: action buttons only. The plugin name already shows in the tab and view header.
+    // Precompute dashboard modules so header CTA discipline knows whether Focus Banner owns mod-cta.
+    this.dashboardModules = this.buildDashboardModules();
+    const focusAction =
+      this.dashboardModules.length > 0 ? pickNextBestAction(this.dashboardModules) : null;
+    const hasFocusCta = focusAction !== null && focusAction.kind !== "on-track";
+
+    // Header: calm macOS-style toolbar (primary mixer left, utility icons right).
     const header = container.createDiv({ cls: "mse-hub-header" });
+    const primaryToolbar = header.createDiv({ cls: "mse-btn-row mse-hub-toolbar-primary" });
 
-    const headerActions = header.createDiv({ cls: "mse-btn-row" });
-
-    const mixerControl = this.createIconButton(headerActions, {
+    const mixerControl = this.createIconButton(primaryToolbar, {
       icon: "shuffle",
       text: "Custom exam mixer",
-      cls: "mod-cta mse-btn-sm",
+      cls: hasFocusCta ? "mse-btn-sm" : "mod-cta mse-btn-sm",
       title: "Mix questions across folders, quizzes, tags, and question types",
     });
     mixerControl.btn.addEventListener("click", () => {
       void this.plugin.openCustomExamMixer();
     });
 
+    const utilityToolbar = header.createDiv({ cls: "mse-btn-row mse-hub-toolbar-utility" });
+
     if (this.plugin.isAnkiConnectAvailable()) {
-      const pullControl = this.createIconButton(headerActions, {
+      const pullControl = this.createIconButton(utilityToolbar, {
         icon: "refresh-cw",
         text: "Pull Anki stats",
-        cls: "mse-btn-sm",
+        cls: "mse-btn-sm mse-btn-ghost",
         title: "Read your Anki review history into anki-stats.md for each subject",
       });
       pullControl.btn.addEventListener("click", () => {
         pullControl.btn.disabled = true;
+        pullControl.btn.addClass("is-busy");
         void this.plugin.pullAnkiStats().finally(() => {
+          pullControl.btn.removeClass("is-busy");
           pullControl.btn.disabled = false;
         });
       });
     }
 
-    const validateControl = this.createIconButton(headerActions, {
+    const validateControl = this.createIconButton(utilityToolbar, {
       icon: "shield-check",
-      text: "Validate sets",
-      cls: "mse-btn-sm",
+      text: "Validate",
+      cls: "mse-btn-sm mse-btn-ghost",
       title: "Check all sets for format errors and duplicate IDs",
     });
     validateControl.btn.addEventListener("click", () => {
@@ -375,7 +383,7 @@ export class HubView extends ItemView {
           if (result.status === "valid") {
             this.flashButtonFeedback(validateControl, {
               originalIcon: "shield-check",
-              originalText: "Validate sets",
+              originalText: "Validate",
               feedbackIcon: "check",
               feedbackText: "All valid",
               variant: "ok",
@@ -383,7 +391,7 @@ export class HubView extends ItemView {
           } else if (result.status === "issues") {
             this.flashButtonFeedback(validateControl, {
               originalIcon: "shield-check",
-              originalText: "Validate sets",
+              originalText: "Validate",
               feedbackIcon: "alert-triangle",
               feedbackText: `${result.issueCount} issue${result.issueCount === 1 ? "" : "s"}`,
               variant: "warn",
@@ -392,7 +400,7 @@ export class HubView extends ItemView {
           } else {
             this.flashButtonFeedback(validateControl, {
               originalIcon: "shield-check",
-              originalText: "Validate sets",
+              originalText: "Validate",
               feedbackIcon: "info",
               feedbackText: "No sets",
               variant: "warn",
@@ -406,40 +414,40 @@ export class HubView extends ItemView {
       })();
     });
 
-    const refreshControl = this.createIconButton(headerActions, {
-      icon: "refresh-cw",
-      text: "Refresh",
-      cls: "mse-btn-sm",
-      title: "Rescan vault for new or updated sets, sessions, and reviews",
+    const refreshBtn = utilityToolbar.createEl("button", {
+      cls: "mse-btn-sm mse-btn-ghost mse-hub-icon-btn",
+      attr: {
+        type: "button",
+        title: "Rescan vault for new or updated sets, sessions, and reviews",
+        "aria-label": "Refresh",
+      },
     });
-    refreshControl.btn.addEventListener("click", () => {
+    const refreshIconEl = refreshBtn.createSpan({ cls: "mse-btn-icon" });
+    setIcon(refreshIconEl, "refresh-cw");
+    refreshBtn.addEventListener("click", () => {
       void (async () => {
-        refreshControl.btn.disabled = true;
-        refreshControl.btn.addClass("is-busy");
-        refreshControl.iconEl.addClass("is-spinning");
+        refreshBtn.disabled = true;
+        refreshBtn.addClass("is-busy");
+        refreshIconEl.addClass("is-spinning");
         await this.render({ showRefreshedFeedback: true });
       })();
     });
     if (options?.showRefreshedFeedback) {
-      this.flashButtonFeedback(refreshControl, {
-        originalIcon: "refresh-cw",
-        originalText: "Refresh",
-        feedbackIcon: "check",
-        feedbackText: "Refreshed",
-        variant: "ok",
-      });
       new Notice(
         `Study hub refreshed — ${quizzes.length} set${quizzes.length === 1 ? "" : "s"} found.`,
       );
     }
 
-    const settingsControl = this.createIconButton(headerActions, {
-      icon: "settings",
-      text: "Settings",
-      cls: "mse-btn-sm",
-      title: "Open Mockdown Exams settings",
+    const settingsBtn = utilityToolbar.createEl("button", {
+      cls: "mse-btn-sm mse-btn-ghost mse-hub-icon-btn",
+      attr: {
+        type: "button",
+        title: "Open Mockdown Exams settings",
+        "aria-label": "Settings",
+      },
     });
-    settingsControl.btn.addEventListener("click", () => {
+    setIcon(settingsBtn, "settings");
+    settingsBtn.addEventListener("click", () => {
       this.plugin.openPluginSettings();
     });
 
@@ -447,9 +455,9 @@ export class HubView extends ItemView {
     const needsOnboarding = !status.allReady || quizzes.length === 0;
     let guideDetails: HTMLDetailsElement | null = null;
     if (!needsOnboarding) {
-      const helpBtn = headerActions.createEl("button", {
+      const helpBtn = utilityToolbar.createEl("button", {
         text: "?",
-        cls: "mse-btn-sm mse-hub-help-btn",
+        cls: "mse-btn-sm mse-btn-ghost mse-hub-help-btn",
         attr: {
           type: "button",
           title: "How it works & AI agent setup",
@@ -696,9 +704,8 @@ export class HubView extends ItemView {
     }
 
     // Focus banner: the one next step across all modules, plus recent activity.
-    this.dashboardModules = this.buildDashboardModules();
     if (this.dashboardModules.length > 0) {
-      this.renderFocusBanner(container);
+      this.renderFocusBanner(container, focusAction);
     }
 
     // Section: Vault Quizzes
@@ -877,16 +884,20 @@ export class HubView extends ItemView {
       info.createDiv({ cls: "mse-muted", text: meta });
 
       const actions = card.createDiv({ cls: "mse-btn-row" });
-      const btn = actions.createEl("button", { text: "Resume", cls: "mod-cta mse-btn-sm" });
+      const btn = actions.createEl("button", { text: "Resume", cls: "mse-btn-tinted mse-btn-sm" });
       btn.addEventListener("click", () => {
         void this.plugin.openSessionFileInExamView(entry.file);
       });
 
       const abortBtn = actions.createEl("button", {
-        text: "✕",
         cls: "mse-btn-sm mse-abort-btn",
-        attr: { title: "Abort without grading (deletes this session)", "aria-label": "Abort run" },
+        attr: {
+          type: "button",
+          title: "Abort without grading (deletes this session)",
+          "aria-label": "Abort exam",
+        },
       });
+      setIcon(abortBtn, "x");
       abortBtn.addEventListener("click", () => {
         this.plugin.confirmAbortSession(entry.file, s.quizTitle);
       });
@@ -1123,24 +1134,22 @@ export class HubView extends ItemView {
     const card = grid.createDiv({ cls: `mse-dash-card is-${readiness.light}` });
     card.toggleClass("is-attention", module.attention);
 
-    // Header: readiness pill, module name, exam countdown, archive.
+    // Header: SVG readiness ring, module title + countdown subrow, overflow menu.
     const head = card.createDiv({ cls: "mse-dash-card-head" });
-    const pillTitle = readinessTooltip(readiness);
-    head.createSpan({
-      cls: `mse-ready-pill is-${readiness.light}`,
-      text: formatReadinessPill(readiness),
-      attr: { title: pillTitle, "aria-label": pillTitle.replace(/\n/g, ". ") },
-    });
+    const ringTitle = readinessTooltip(readiness);
+    createReadinessRing(head, readiness, ringTitle);
 
     const heading = head.createDiv({ cls: "mse-dash-heading" });
     const folderHint = group.folder || "Vault root";
     heading.createSpan({ cls: "mse-dash-title", text: group.name, attr: { title: folderHint } });
+
+    const subrow = heading.createDiv({ cls: "mse-dash-subrow" });
     if (group.folder && group.folder !== group.name) {
-      heading.createSpan({ cls: "mse-dash-subtitle", text: group.folder });
+      subrow.createSpan({ cls: "mse-dash-subtitle", text: group.folder });
     }
 
     const countdownTitle = countdownTooltip(examDate, group.name);
-    const countdownBtn = head.createEl("button", {
+    const countdownBtn = subrow.createEl("button", {
       cls: `mse-countdown is-${examDate.state}`,
       text: formatCountdown(examDate),
       attr: { type: "button", title: countdownTitle, "aria-label": countdownTitle },
@@ -1148,33 +1157,58 @@ export class HubView extends ItemView {
     countdownBtn.addEventListener("click", () => this.openExamDateModal(module));
 
     if (module.attention) {
-      head.createSpan({ cls: "mse-attention-label", text: "Exam soon" });
+      subrow.createSpan({ cls: "mse-attention-label", text: "Exam soon" });
     }
 
-    const archiveBtn = head.createEl("button", {
-      cls: "mse-btn-sm mse-hub-archive-btn",
+    const moreBtn = head.createEl("button", {
+      cls: "mse-dash-more-btn",
       attr: {
         type: "button",
-        title: "Archive subject: hide it from the hub and the exam mixer (files stay untouched)",
-        "aria-label": `Archive ${group.name}`,
+        title: `More actions for ${group.name}`,
+        "aria-label": `More actions for ${group.name}`,
       },
     });
-    setIcon(archiveBtn, "archive");
-    archiveBtn.addEventListener("click", () => {
-      void this.setSubjectArchived(group.folder, true);
+    setIcon(moreBtn, "more-horizontal");
+    moreBtn.addEventListener("click", (evt) => {
+      const menu = new Menu();
+      menu.addItem((item) => {
+        item
+          .setTitle("Set exam date…")
+          .setIcon("calendar")
+          .onClick(() => this.openExamDateModal(module));
+      });
+      if (module.validCount > 0 && this.plugin.isAnkiConnectAvailable()) {
+        menu.addItem((item) => {
+          item
+            .setTitle("Push all sets to Anki")
+            .setIcon("upload")
+            .onClick(() => {
+              void this.plugin.pushSubjectToAnki(group.name, module.validQuizzes);
+            });
+        });
+      }
+      if (examDate.notePath) {
+        const notePath = examDate.notePath;
+        menu.addItem((item) => {
+          item
+            .setTitle("Open exam note")
+            .setIcon("file-text")
+            .onClick(() => this.openNote(notePath));
+        });
+      }
+      menu.addSeparator();
+      menu.addItem((item) => {
+        item
+          .setTitle("Archive subject")
+          .setIcon("archive")
+          .onClick(() => {
+            void this.setSubjectArchived(group.folder, true);
+          });
+      });
+      menu.showAtMouseEvent(evt);
     });
 
-    // Readiness bar: a native <progress>, so no inline width is needed.
-    card.createEl("progress", {
-      cls: `mse-ready-bar is-${readiness.light}`,
-      attr: {
-        max: "100",
-        value: String(readiness.score ?? 0),
-        "aria-label": `Readiness ${formatReadinessPill(readiness)}`,
-      },
-    });
-
-    // Signal chips.
+    // Signal metrics (calm typographic row).
     const signals = card.createDiv({ cls: "mse-dash-signals" });
     for (const chip of readiness.chips) {
       signals.createSpan({
@@ -1206,17 +1240,17 @@ export class HubView extends ItemView {
       renderPartRows(card, module.parts);
     }
 
-    // Quick actions: practice straight from the module (mixer with this subject preselected).
+    // Quick actions: practice straight from the module (tinted secondary — Focus Banner owns mod-cta).
     const actions = card.createDiv({ cls: "mse-dash-actions" });
     const addAction = (
       text: string,
       title: string,
       preset: { onlyUnpracticed?: boolean; onlyMistakes?: boolean },
-      opts: { cta?: boolean; disabled?: boolean } = {},
+      opts: { tinted?: boolean; disabled?: boolean } = {},
     ): void => {
       const btn = actions.createEl("button", {
         text,
-        cls: opts.cta ? "mod-cta mse-btn-sm" : "mse-btn-sm",
+        cls: opts.tinted ? "mse-btn-tinted mse-btn-sm" : "mse-btn-sm",
         attr: { type: "button", title },
       });
       btn.disabled = opts.disabled ?? false;
@@ -1225,7 +1259,7 @@ export class HubView extends ItemView {
       });
     };
     if (module.validCount > 0) {
-      addAction("Mixed exam", `Mixed exam across all sets of ${group.name}`, {}, { cta: true });
+      addAction("Mixed exam", `Mixed exam across all sets of ${group.name}`, {}, { tinted: true });
       if (signal.weak > 0) {
         addAction(
           `Repeat mistakes (${signal.weak})`,
@@ -1242,19 +1276,6 @@ export class HubView extends ItemView {
         { onlyUnpracticed: true },
         { disabled: unpracticed <= 0 },
       );
-      if (this.plugin.isAnkiConnectAvailable()) {
-        const pushBtn = actions.createEl("button", {
-          text: "Push all to Anki",
-          cls: "mse-btn-sm",
-          attr: { type: "button", title: `Push all sets of ${group.name} to Anki` },
-        });
-        pushBtn.addEventListener("click", () => {
-          pushBtn.disabled = true;
-          void this.plugin.pushSubjectToAnki(group.name, module.validQuizzes).finally(() => {
-            pushBtn.disabled = false;
-          });
-        });
-      }
     }
 
     if (group.items.length === 0 && examDate.notePath) {
@@ -1271,9 +1292,11 @@ export class HubView extends ItemView {
       const expanded = filtering || this.expandedSubjects.has(group.key);
       const setsToggle = actions.createEl("button", {
         cls: "mse-btn-sm mse-dash-sets-toggle",
-        text: `Sets (${sets.length})`,
         attr: { type: "button", "aria-expanded": String(expanded) },
       });
+      setsToggle.createSpan({ text: `Sets (${sets.length})` });
+      const chevron = setsToggle.createSpan({ cls: "mse-dash-sets-chevron" });
+      setIcon(chevron, "chevron-right");
       setsToggle.toggleClass("is-open", expanded);
 
       const setsEl = card.createDiv({ cls: "mse-dash-sets" });
@@ -1325,8 +1348,7 @@ export class HubView extends ItemView {
   }
 
   /** Banner with the one recommended next step, plus 7-day activity and Anki freshness. */
-  private renderFocusBanner(container: HTMLElement): void {
-    const action = pickNextBestAction(this.dashboardModules);
+  private renderFocusBanner(container: HTMLElement, action: NextBestAction | null): void {
     const showAnki =
       this.plugin.isAnkiConnectAvailable() || this.dashboardModules.some((m) => m.anki !== null);
     if (!action && !this.recentActivity && !showAnki) return;
@@ -1493,7 +1515,7 @@ export class HubView extends ItemView {
       const hasOpenRun = this.inProgressQuizIds.has(entry.quiz.quizId);
       const startBtn = actions.createEl("button", {
         text: hasOpenRun ? "Continue" : "Start",
-        cls: "mod-cta mse-btn-sm",
+        cls: "mse-btn-tinted mse-btn-sm",
         attr: {
           title: hasOpenRun
             ? "Continue your unfinished run of this set"
@@ -1543,6 +1565,61 @@ export class HubView extends ItemView {
       });
     }
   }
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const RING_RADIUS = 18;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+/** Precision Apple-Health SVG readiness ring (progressbar with tabular score & semantic tone). */
+function createReadinessRing(parent: HTMLElement, r: Readiness, tooltip: string): HTMLElement {
+  const score = r.score ?? 0;
+  const clamped = Math.max(0, Math.min(100, score));
+  const offset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+
+  const ring = parent.createDiv({
+    cls: `mse-ready-ring is-${r.light}`,
+    attr: {
+      role: "progressbar",
+      "aria-valuenow": String(clamped),
+      "aria-valuemin": "0",
+      "aria-valuemax": "100",
+      "aria-label": tooltip.replace(/\n/g, ". "),
+      title: tooltip,
+    },
+  });
+
+  const doc = parent.ownerDocument;
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "mse-ready-ring-svg");
+  svg.setAttribute("viewBox", "0 0 44 44");
+  svg.setAttribute("aria-hidden", "true");
+
+  const track = doc.createElementNS(SVG_NS, "circle");
+  track.setAttribute("class", "mse-ready-ring-track");
+  track.setAttribute("cx", "22");
+  track.setAttribute("cy", "22");
+  track.setAttribute("r", String(RING_RADIUS));
+  svg.appendChild(track);
+
+  if (r.score !== null && clamped > 0) {
+    const fill = doc.createElementNS(SVG_NS, "circle");
+    fill.setAttribute("class", "mse-ready-ring-fill");
+    fill.setAttribute("cx", "22");
+    fill.setAttribute("cy", "22");
+    fill.setAttribute("r", String(RING_RADIUS));
+    fill.setAttribute("transform", "rotate(-90 22 22)");
+    fill.setAttribute("stroke-dasharray", RING_CIRCUMFERENCE.toFixed(2));
+    fill.setAttribute("stroke-dashoffset", offset.toFixed(2));
+    svg.appendChild(fill);
+  }
+
+  ring.appendChild(svg);
+  ring.createSpan({
+    cls: "mse-ready-ring-value",
+    text: r.score !== null ? `${r.score}%` : "—",
+  });
+  return ring;
 }
 
 /** Latest `updated_at` across the modules' Anki reports, or null without any report. */

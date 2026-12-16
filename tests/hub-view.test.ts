@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 // `obsidian` resolves to tests/mocks/obsidian.ts (see vitest.config.ts).
+import { Menu as MockMenu } from "./mocks/obsidian";
 import { localIsoDate } from "../src/formats";
 import { compareDashboardModules, HubView } from "../src/views/HubView";
 
@@ -182,9 +183,9 @@ describe("HubView header", () => {
     expect(guide.classList.contains("mse-hidden")).toBe(true);
     expect(root.textContent).not.toContain("Agent files ready");
     expect(helpBtn).not.toBeNull();
-    // The "?" is the last button in the header row.
-    const row = root.querySelector(".mse-hub-header .mse-btn-row")!;
-    expect(row.lastElementChild).toBe(helpBtn);
+    // The "?" is the last button in the utility toolbar row.
+    const utilityRow = root.querySelector(".mse-hub-header .mse-hub-toolbar-utility")!;
+    expect(utilityRow.lastElementChild).toBe(helpBtn);
 
     helpBtn!.click();
     expect(guide.classList.contains("mse-hidden")).toBe(false);
@@ -285,9 +286,16 @@ describe("HubView sets list", () => {
     expect(setsOf(list[0]!).querySelectorAll(".mse-hub-card")).toHaveLength(2);
     expect(list[0]!.querySelector(".mse-chip")?.textContent).toBe("Exam: 1/3 practiced");
     expect(list[1]!.querySelector(".mse-chip")?.textContent).toBe("3 questions · not practiced yet");
-    const bar = list[0]!.querySelector("progress.mse-ready-bar");
-    expect(bar?.getAttribute("max")).toBe("100");
-    expect(list[1]!.querySelector(".mse-ready-pill")?.textContent).toBe("Not started");
+    const ring = list[0]!.querySelector(".mse-ready-ring");
+    expect(ring?.getAttribute("role")).toBe("progressbar");
+    expect(ring?.getAttribute("aria-valuemax")).toBe("100");
+    expect(list[1]!.querySelector(".mse-ready-ring-value")?.textContent).toBe("—");
+    // Single-CTA discipline: Focus banner owns the only visible mod-cta, not header mixer or module cards.
+    const visibleCtas = Array.from(root.querySelectorAll("button.mod-cta")).filter(
+      (b) => !b.closest(".mse-hidden"),
+    );
+    expect(visibleCtas).toHaveLength(1);
+    expect(visibleCtas[0]!.closest(".mse-focus-banner")).not.toBeNull();
   });
 
   it("remembers expanded Sets across refreshes", async () => {
@@ -348,7 +356,10 @@ describe("HubView sets list", () => {
 
   it("archives a subject into a collapsed 'Archived' section and restores it", async () => {
     const { view, root } = await renderHub(base);
-    cards(root)[0]!.querySelector<HTMLButtonElement>(".mse-hub-archive-btn")!.click();
+    cards(root)[0]!.querySelector<HTMLButtonElement>(".mse-dash-more-btn")!.click();
+    const archiveItem = MockMenu.lastOpened?.items.find((i) => i.title === "Archive subject");
+    expect(archiveItem).toBeDefined();
+    archiveItem!.onClickCallback?.();
     await new Promise((r) => setTimeout(r, 0));
     await view.render();
 
@@ -434,22 +445,22 @@ describe("HubView dashboard", () => {
     });
     const light = (title: string) => {
       const card = byTitle(root, title);
-      const pill = card.querySelector(".mse-ready-pill")!;
-      const bar = card.querySelector(".mse-ready-bar")!;
+      const ring = card.querySelector(".mse-ready-ring")!;
       const cls = ["green", "yellow", "red", "none"].find((l) => card.classList.contains(`is-${l}`));
-      expect(pill.classList.contains(`is-${cls}`)).toBe(true);
-      expect(bar.classList.contains(`is-${cls}`)).toBe(true);
+      expect(ring.classList.contains(`is-${cls}`)).toBe(true);
       return cls;
     };
     expect(light("Algorithms")).toBe("green");
-    expect(byTitle(root, "Algorithms").querySelector(".mse-ready-pill")?.textContent).toBe("88%");
-    expect(byTitle(root, "Algorithms").querySelector(".mse-ready-bar")?.getAttribute("value")).toBe(
+    expect(byTitle(root, "Algorithms").querySelector(".mse-ready-ring-value")?.textContent).toBe(
+      "88%",
+    );
+    expect(byTitle(root, "Algorithms").querySelector(".mse-ready-ring")?.getAttribute("aria-valuenow")).toBe(
       "88",
     );
     expect(light("Databases")).toBe("yellow");
     expect(light("Physics")).toBe("red");
     expect(light("Chemistry")).toBe("none");
-    expect(byTitle(root, "Databases").querySelector(".mse-ready-pill")?.getAttribute("title")).toContain(
+    expect(byTitle(root, "Databases").querySelector(".mse-ready-ring")?.getAttribute("title")).toContain(
       "Not red yet",
     );
   });
@@ -762,31 +773,30 @@ describe("HubView push all to Anki", () => {
     // A module with only an exam note (no sets) never gets the button.
     frontmatter: { "Law/Klausur.md": { exam_date: isoInDays(30) } },
   };
-  const pushAll = (card: HTMLElement) =>
-    Array.from(card.querySelectorAll<HTMLButtonElement>(".mse-dash-actions button")).find(
-      (b) => b.textContent === "Push all to Anki",
-    );
+  const pushAllMenuItem = (card: HTMLElement) => {
+    MockMenu.reset();
+    card.querySelector<HTMLButtonElement>(".mse-dash-more-btn")!.click();
+    return MockMenu.lastOpened?.items.find((i) => i.title === "Push all sets to Anki");
+  };
 
-  it("appears on cards with sets only when AnkiConnect is available", async () => {
+  it("appears in the module overflow menu for cards with sets only when AnkiConnect is available", async () => {
     const off = await renderHub(base);
-    expect(cards(off.root).some((c) => pushAll(c))).toBe(false);
+    expect(cards(off.root).some((c) => pushAllMenuItem(c))).toBe(false);
 
     const on = await renderHub({ ...base, ankiAvailable: true });
     const byName = new Map(cards(on.root).map((c) => [titleOf(c), c]));
     expect(byName.has("Law")).toBe(true);
-    expect(pushAll(byName.get("Law")!)).toBeUndefined();
-    expect(pushAll(byName.get("Algorithms")!)?.title).toBe("Push all sets of Algorithms to Anki");
+    expect(pushAllMenuItem(byName.get("Law")!)).toBeUndefined();
+    expect(pushAllMenuItem(byName.get("Algorithms")!)).toBeDefined();
   });
 
-  it("pushes the module's valid sets in one call, disabled while running", async () => {
+  it("pushes the module's valid sets in one call from the overflow menu", async () => {
     ankiCalls.length = 0;
     const { root } = await renderHub({ ...base, ankiAvailable: true });
     const algo = cards(root).find((c) => titleOf(c) === "Algorithms")!;
-    const btn = pushAll(algo)!;
-    btn.click();
-    expect(btn.disabled).toBe(true);
+    const item = pushAllMenuItem(algo)!;
+    item.onClickCallback?.();
     await flush();
-    expect(btn.disabled).toBe(false);
     expect(ankiCalls).toEqual([
       ["pushSubject", "Algorithms", ["Algorithms – Pool 1", "Algorithms – Pool 2"]],
     ]);
