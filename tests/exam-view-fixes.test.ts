@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Answer, Question, Session } from "../src/formats";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseReview, type Answer, type Question, type Session } from "../src/formats";
 
 const notices: Array<string | DocumentFragment> = [];
 const noticeInstances: Array<{ message: string | DocumentFragment; hidden: boolean }> = [];
@@ -78,7 +78,7 @@ vi.mock("obsidian", async (importOriginal) => {
 import { TFile } from "obsidian";
 import MdStudyEnginePlugin from "../src/main";
 import { ExamView, VIEW_TYPE_EXAM } from "../src/views/ExamView";
-import type { SubmittedSessionSummaryEntry } from "../src/vaultService";
+import type { ReviewLookupResult, SubmittedSessionSummaryEntry } from "../src/vaultService";
 
 function installCssPropsHelper(): void {
   const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
@@ -156,8 +156,10 @@ function createExamViewHarness(
       opts.saveResult?.(saveOpts?.force ?? false) ?? { saved: true, content: "saved-md" },
   );
 
+  const vaultHandlers = new Map<string, (file: TFile) => void>();
   const app = {
     vault: {
+      on: (event: string, handler: (file: TFile) => void) => vaultHandlers.set(event, handler),
       getAbstractFileByPath: (p: string) => (p === sessionFile.path ? sessionFile : null),
     },
     workspace: {
@@ -182,7 +184,7 @@ function createExamViewHarness(
         quiz: null,
         questionsById: opts.sources ?? new Map<string, Question>(),
       })),
-      findReviewForSession: vi.fn(async () => null),
+      findReviewForSession: vi.fn(async (): Promise<ReviewLookupResult | null> => null),
       saveSessionFile,
     },
     refreshActiveBanner: vi.fn(),
@@ -192,7 +194,8 @@ function createExamViewHarness(
 
   const leaf = { app };
   const view = new ExamView(leaf as never, plugin as never);
-  return { view, sessionFile, saveSessionFile, plugin, app };
+  const emit = (event: string, file: TFile) => vaultHandlers.get(event)?.(file);
+  return { view, sessionFile, saveSessionFile, plugin, app, emit };
 }
 
 function makeMcQuestion(questionId: string, correctIdx: number[]): Question {
@@ -255,6 +258,51 @@ describe("ExamView summary MC-only badge thresholds", () => {
       if (expectedClass !== "mse-badge-ok") {
         expect(badge?.classList.contains("mse-badge-ok")).toBe(false);
       }
+    },
+  );
+});
+
+describe("ExamView live review updates", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(["created", "edited in place", "replaced"] as const)(
+    "updates the score and feedback in an open tab when a review is %s",
+    async (change) => {
+      const session = makeMcSession(1, 2);
+      const card = session.answers[1]!;
+      Object.assign(card, { type: "card", answerText: "3", result: null });
+      const { view, sessionFile, plugin, emit } = createExamViewHarness(session);
+      const lookup = plugin.vaultService.findReviewForSession;
+      const path = `reviews/${session.sessionId}.md`;
+      const makeFile = () => Object.assign(new TFile(), {
+        path, basename: session.sessionId, extension: "md", stat: { ctime: 1, mtime: 1, size: 100 },
+      });
+      const file = makeFile();
+      const header = `---\nexam: review\nformat: 1\nsession_id: ${session.sessionId}\ndate: 2026-12-16\n---\n`;
+      if (change !== "created") {
+        lookup.mockResolvedValueOnce({ file, review: parseReview(header, path, session), errors: [] });
+      }
+      await view.onOpen();
+      await view.loadSessionByPath(sessionFile.path);
+      const badge = () => view.contentEl.querySelector(".mse-summary-header .mse-badge-lg")?.textContent;
+      expect(badge()).toContain("Awaiting AI review");
+
+      // Obsidian mutates the original TFile before it emits a modify event.
+      const updated = change === "edited in place" ? file : makeFile();
+      updated.stat.mtime = 2;
+      const review = parseReview(
+        `${header}\n## ${card.answerId}\n- points: 1\n\n### Feedback\nCorrect sum.\n`, path, session,
+      );
+      lookup.mockResolvedValueOnce({ file: updated, review, errors: [] });
+      if (change === "replaced") emit("delete", file);
+      emit(change === "edited in place" ? "modify" : "create", updated);
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(badge()).toBe("Reviewed · 2 / 2 pts (100%)");
+      expect(view.contentEl.textContent).toContain("Correct sum.");
+      expect(view.contentEl.textContent).not.toContain("Awaiting review");
     },
   );
 });

@@ -110,6 +110,8 @@ export class ExamView extends ItemView {
   private sessionFile: TFile | null = null;
   private quizFile: TFile | null = null;
   private reviewFile: TFile | null = null;
+  // Obsidian mutates TFile.stat before firing "modify". Keep the version we loaded.
+  private loadedReviewKey: string | null = null;
   private session: Session | null = null;
   private quiz: Quiz | null = null;
   private sourceQuestionsById: Map<string, Question> = new Map();
@@ -311,20 +313,16 @@ export class ExamView extends ItemView {
     if (!this.session || !this.sessionFile || this.session.status !== "submitted") {
       return;
     }
-    const prevKey = this.reviewFile
-      ? `${this.reviewFile.path}:${this.reviewFile.stat.mtime}`
-      : "none";
+    const prevKey = this.loadedReviewKey;
     await this.loadMatchingReview(this.session, this.sessionFile.path);
-    const nextKey = this.reviewFile
-      ? `${this.reviewFile.path}:${this.reviewFile.stat.mtime}`
-      : "none";
-    if (prevKey !== nextKey || this.reviewParseErrors.length > 0) {
+    if (prevKey !== this.loadedReviewKey || this.reviewParseErrors.length > 0) {
       await this.renderCurrentMode();
     }
   }
 
   private async loadMatchingReview(session: Session, sessionFilePath: string): Promise<void> {
     this.reviewFile = null;
+    this.loadedReviewKey = null;
     this.review = null;
     this.reviewParseErrors = [];
     if (session.status !== "submitted") {
@@ -333,6 +331,7 @@ export class ExamView extends ItemView {
     const lookup = await this.plugin.vaultService.findReviewForSession(session, sessionFilePath);
     if (lookup) {
       this.reviewFile = lookup.file;
+      this.loadedReviewKey = `${lookup.file.path}:${lookup.file.stat.mtime}:${lookup.file.stat.size}`;
       this.review = lookup.review;
       this.reviewParseErrors = lookup.errors;
     }
@@ -355,6 +354,7 @@ export class ExamView extends ItemView {
     this.sessionFile = null;
     this.quizFile = null;
     this.reviewFile = null;
+    this.loadedReviewKey = null;
     this.session = null;
     this.quiz = null;
     this.sourceQuestionsById = new Map();

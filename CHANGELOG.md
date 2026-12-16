@@ -4,6 +4,9 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 
 ## [Unreleased]
 
+### Fixed
+- Open results tabs now refresh scores and feedback when an agent edits an existing review.
+
 ## [0.4.0] - 2026-12-16
 
 Major study-workflow and visual upgrade: the Study Hub becomes a full Student Dashboard with SVG readiness rings, exam countdowns, a Focus banner, course-part coverage and weak-topic drills, paired with optional two-way AnkiConnect integration (push flashcards + pull review stats) and a calm, Obsidian-theme-native Apple HIG redesign across every view.
