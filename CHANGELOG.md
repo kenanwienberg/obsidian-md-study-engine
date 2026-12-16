@@ -13,6 +13,10 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 - Blank flashcards score zero in exam mode and count as mistakes. In practice mode they are skipped and excluded from the maximum.
 - MC answers without a recorded result are shown as unresolved instead of wrong.
 - README explains the Anki Desktop and AnkiConnect requirements.
+- Anki settings and README explain that only cards with an `mse-id:` tag are recognized and updated, and how to avoid duplicates of cards imported by hand.
+- The manual Anki export prompt adds the `mse-id:<question_id>` tag, so a later AnkiConnect push updates these cards instead of duplicating them.
+
+- CI and release workflows use Node 24 versions of their actions (`actions/checkout@v7`, `actions/setup-node@v7`, `softprops/action-gh-release@v3`).
 
 ### Fixed
 - Open results tabs now refresh scores and feedback when an agent edits an existing review.

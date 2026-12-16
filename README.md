@@ -40,7 +40,7 @@ Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Cod
 **Anki integration (optional)**
 - **Send flashcards** with [AnkiConnect](#set-up-ankiconnect). Push one set, a whole subject or just the questions you missed. Later pushes update the same cards and preserve their review history.
 - **Pull Anki stats** to save weak topics and difficult cards in `<subject>/anki-stats.md`. The exam mixer's **Struggled in Anki** filter uses this local report even after you close Anki.
-- **Export a file manually** by asking your agent to create an Anki import file. This option works without AnkiConnect.
+- **Export a file manually** by asking your agent to create an Anki import file. This option works without AnkiConnect. The file tags each card with its `mse-id`, so a later push updates these cards instead of duplicating them.
 
 <details>
 <summary>More screenshots</summary>
@@ -130,6 +130,8 @@ Direct integration is optional and disabled by default. It requires the desktop 
 2. Restart Anki and leave it running whenever you send cards or pull stats.
 3. In Obsidian, open **Settings → Mockdown Exams → AnkiConnect**, enable **Send questions to Anki** and click **Test connection**. The default address is `http://127.0.0.1:8765`.
 4. Choose **Push mistakes to Anki** in an exam result. After reviewing the cards in Anki, click **Pull Anki stats** in the Study Hub. Select **Struggled in Anki** in the exam mixer to practice the difficult questions again.
+
+**Avoiding duplicate cards:** every pushed card carries an `mse-id:<question_id>` tag. Later pushes find cards by this tag anywhere in your collection and update them in place, so review history is kept, and changing **Root deck** moves them instead of copying them. Cards you imported yourself without this tag are not recognized, and a push adds a second copy next to them. To avoid that, either use the manual export prompt (it adds the tag), add the `mse-id:<question_id>` tag to your existing cards in Anki (their note type needs `Front` and `Back` fields, like Anki's Basic type), or delete the old copies after the first push.
 
 ---
 
