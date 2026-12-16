@@ -2,9 +2,11 @@ name: Release Obsidian plugin
 
 on:
   push:
-    # Auto beta: every push/merge to main publishes the next pre-release
-    # (e.g. 0.2.6-beta.5) so BRAT picks it up. Docs-only changes are skipped.
-    branches: [main]
+    # Auto beta: every push/merge to dev (the working branch) publishes the next
+    # pre-release (e.g. 0.2.6-beta.5) so BRAT and the test vault pick it up.
+    # main only receives dev when a stable release is due, so it never auto-releases.
+    # Docs-only changes are skipped.
+    branches: [dev]
     paths-ignore:
       - "**/*.md"
       - "LICENSE"
@@ -13,7 +15,8 @@ on:
       - "[0-9]+.[0-9]+.[0-9]+"
       # Pre-release for BRAT testing, e.g. 0.2.6-beta.1 (never marked as latest)
       - "[0-9]+.[0-9]+.[0-9]+-*"
-  # One-click release from the Actions tab: "Run workflow" on main, enter the version.
+  # One-click release from the Actions tab, enter the version:
+  # stable on main (after merging dev into main), pre-release on main or dev.
   workflow_dispatch:
     inputs:
       version:
@@ -40,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Tag push: the tag name. Manual run: the entered version.
-      # Push to main: empty, the next beta is computed in "Resolve release version".
+      # Push to dev: empty, the next beta is computed in "Resolve release version".
       REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
 
     steps:
@@ -77,7 +80,7 @@ jobs:
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # Push to main: next patch after the stable manifest.json version
+            # Push to dev: next patch after the stable manifest.json version
             # (0.2.5 -> 0.2.6), then the next free beta number for it.
             BASE=$(node -p "const v=require('./manifest.json').version.split('-')[0].split('.').map(Number); v[2]++; v.join('.')")
             LAST=$(git ls-remote --tags --refs origin "refs/tags/${BASE}-beta.*" \
@@ -93,8 +96,14 @@ jobs:
       - name: Validate manual run
         if: steps.resolve.outputs.skip != 'true' && github.event_name == 'workflow_dispatch'
         run: |
-          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
-            echo "Error: run this workflow on main (it ran on ${GITHUB_REF})."
+          # Stable releases only from main; pre-releases from main or dev.
+          if [[ "${RELEASE_VERSION}" == *-* ]]; then
+            if [ "${GITHUB_REF}" != "refs/heads/main" ] && [ "${GITHUB_REF}" != "refs/heads/dev" ]; then
+              echo "Error: run pre-releases on dev or main (it ran on ${GITHUB_REF})."
+              exit 1
+            fi
+          elif [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Error: stable releases run on main (it ran on ${GITHUB_REF}). Merge dev into main first."
             exit 1
           fi
           if ! [[ "${RELEASE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
