@@ -203,7 +203,10 @@ export class VaultService {
     return detectExistingStudyFolder(folderPaths, this.getStudyFolder(), filePaths);
   }
 
-  /** Only upgrade existing agent setups. A clean vault still needs explicit initialization. */
+  /**
+   * Only upgrade an unmodified validator the plugin installed earlier. Never create one on load:
+   * an executable file appears in the vault only after the user clicks "Initialize agent files".
+   */
   async syncValidator(): Promise<boolean> {
     const paths = this.getStudyPaths();
     if (!validatorBundle || !this.vaultPathExists(paths.formatFile) || !this.vaultPathExists(paths.agentsFile)) {
@@ -211,10 +214,7 @@ export class VaultService {
     }
     const path = joinVaultPath(paths.studyFolder, "validate.cjs");
     const vault = this.app.vault;
-    if (!(await vault.adapter.exists(path))) {
-      await vault.create(path, validatorBundle);
-      return true;
-    }
+    if (!(await vault.adapter.exists(path))) return false;
     const current = await vault.adapter.read(path);
     if (current === validatorBundle || !(await isManagedValidator(current))) return false;
 

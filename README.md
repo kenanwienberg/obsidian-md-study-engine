@@ -258,8 +258,9 @@ parts:
 ## Validate agent output
 
 Run **Initialize agent files** to add the standalone `validate.cjs` to your shared study folder.
-On plugin load, folders with both FORMAT.md and AGENTS.md automatically receive a missing validator.
-Unmodified plugin copies are updated using a SHA-256 checksum. Modified or unrelated copies are preserved.
+The plugin never adds this file on its own. If it is missing, the Study Hub shows it and you can add it with one click.
+On plugin load, unmodified copies installed by the plugin are updated using a SHA-256 checksum. Modified or unrelated copies are preserved.
+Why a script in your vault: your agent can check its own output in one command instead of re-reading FORMAT.md, which saves tokens and catches format errors before you open the result.
 The Study Hub setup panel shows the validator status. Click it to copy its path. If it differs from
 the bundled version, move it aside and initialize again to install the bundled copy.
 The plugin never executes the CLI. Use a trusted copy with Node.js 18.3+ from your vault root.
