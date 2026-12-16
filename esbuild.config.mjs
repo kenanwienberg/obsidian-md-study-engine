@@ -1,3 +1,6 @@
+import { buildValidator } from "./scripts/build-validator.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import esbuild from "esbuild";
 import { builtinModules } from "node:module";
 import process from "node:process";
@@ -10,7 +13,26 @@ if you want to view the source, please visit the github repository of this plugi
 
 const prod = process.argv[2] === "production";
 
+async function emitValidator() {
+  const { file, inputs } = await buildValidator();
+  await mkdir("dist", { recursive: true });
+  await writeFile(file.path, file.contents);
+  return { contents: "export const validatorBundle = " + JSON.stringify(file.text),
+    loader: "js", watchFiles: inputs.map(p => resolve(p)) };
+}
+
+if (process.argv[2] === "validator") {
+  await emitValidator();
+  process.exit(0);
+}
+
 const context = await esbuild.context({
+  plugins: [{
+    name: "embed-validator",
+    setup(build) {
+      build.onLoad({ filter: /validatorBundle\.ts$/ }, emitValidator);
+    },
+  }],
   banner: {
     js: banner,
   },

@@ -31,7 +31,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Subjects and archive:** sets are grouped by subject folder; archive last semester's subjects to hide them.
 
 **Agent workflow**
-- **Study Hub and onboarding:** creates `FORMAT.md` and `AGENTS.md` (the contract your agent follows) plus an optional demo set, and offers ready-to-copy prompts.
+- **Study Hub and onboarding:** creates `FORMAT.md` and `AGENTS.md` (the contract your agent follows) plus a standalone validator and an optional demo set, and offers ready-to-copy prompts.
 - **Installable agent skill:** ships [`.agents/skills/mockdown-exams/SKILL.md`](.agents/skills/mockdown-exams/SKILL.md) so compatible agents (Claude Code, Codex, Cursor, …) can load the full authoring, grading and drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
 - **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
 - **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
@@ -236,10 +236,31 @@ parts:
 
 ---
 
+## Validate agent output
+
+Run **Initialize agent files** to add the standalone `validate.cjs` to your shared study folder.
+Existing files are preserved. To refresh an older validator, move it aside and initialize again.
+The plugin never executes the CLI. Use a trusted copy with Node.js 18.3+ from your vault root.
+No npm install is needed in the vault.
+
+```sh
+node md-study-engine/validate.cjs "Economics/quizzes/practice.md"
+node md-study-engine/validate.cjs --strict --json "Economics/reviews/2026-12-16_1803_practice.md"
+node md-study-engine/validate.cjs --vault . --strict
+```
+
+- Pass one or more files, or use `--vault <folder>` to scan Markdown recursively and check duplicate quiz and question IDs across the scanned files. Hidden folders, symlinks and node_modules are skipped. The CLI only reads files.
+- Reviews require the matching filename in a sibling `sessions/` or `sitzungen/` folder. Standard mode reports skipped review entries as warnings.
+- `--strict` requires free-question rubrics, matching session and review filenames, a submitted session, grades for all free answers and answered cards, feedback, and 2–5 recommendations tagged with session topics. It checks optional overall totals and treats review notices as errors. Simple rubric sums are advisory. Variable weights and free-form prose require human judgment.
+- Error slugs are checked in strict mode when a catalog exists. Use `--catalog <file>` to override lookup in the subject folder and then beside the CLI (`error-types.md` or `fehlertypen.md`, one `- slug: description` per line).
+- `--json` emits counts and diagnostics on stdout. Exit status 0 means no errors, 1 means validation failed, 2 means invalid invocation or scan failure.
+
+Developers can run `npm run build:cli` to produce `dist/validate.cjs`. The plugin build embeds the same bundle as text.
+
 ## Privacy and permissions
 
 - **Local only:** no telemetry, no accounts or API keys, and no external servers. The one optional exception is the opt-in AnkiConnect push (off by default, desktop only): it sends your questions to, and reads review statistics from, the AnkiConnect add-on of your own Anki, by default at `http://127.0.0.1:8765` on your machine. Nothing is sent unless you click a push button or run the push or pull command.
-- **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions, reviews, `exam_date` notes and `anki-stats.md` reports wherever you keep them. It reads only those study notes and writes only its own session notes, `anki-stats.md` (when you pull Anki stats), `FORMAT.md`, `AGENTS.md` and the optional demo set.
+- **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions, reviews, `exam_date` notes and `anki-stats.md` reports wherever you keep them. It reads only those study notes and writes only its own session notes, `anki-stats.md` (when you pull Anki stats), `FORMAT.md`, `AGENTS.md`, `validate.cjs` and the optional demo set.
 - **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 - **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.
 

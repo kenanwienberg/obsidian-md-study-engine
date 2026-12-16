@@ -1,4 +1,5 @@
 import { type App, TFile, TFolder, normalizePath } from "obsidian";
+import { validatorBundle } from "./templates/validatorBundle";
 import { parseAnkiStatsStrugglingIds } from "./anki/ankiStats";
 import {
   CUSTOM_QUIZ_ID,
@@ -860,6 +861,10 @@ export class VaultService {
       { path: paths.agentsFile, content: OBSIDIAN_AGENTS_MD_CONTENT },
     ];
 
+    if (validatorBundle) {
+      filesToSeed.push({ path: joinVaultPath(paths.studyFolder, "validate.cjs"), content: validatorBundle });
+    }
+
     if (options?.includeStarterQuiz) {
       filesToSeed.push({
         path: joinVaultPath(paths.quizzesDir, "md-study-engine-starter.md"),
@@ -869,7 +874,8 @@ export class VaultService {
 
     for (const item of filesToSeed) {
       const norm = normalizePath(item.path);
-      if (this.app.vault.getAbstractFileByPath(norm) === null) {
+      // Obsidian may not index non-Markdown files. Never overwrite an existing CLI.
+      if (this.app.vault.getAbstractFileByPath(norm) === null && !(await this.app.vault.adapter.exists(norm))) {
         await this.app.vault.create(norm, item.content);
         created.push(norm);
       } else {

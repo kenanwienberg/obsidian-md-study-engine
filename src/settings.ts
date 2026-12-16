@@ -164,7 +164,7 @@ export class MdStudyEngineSettingTab extends PluginSettingTab {
           },
           {
             name: "Initialize agent files",
-            desc: "Creates FORMAT.md and AGENTS.md inside your shared study folder (never overwrites existing files).",
+            desc: "Creates FORMAT.md, AGENTS.md and validate.cjs inside your shared study folder (never overwrites existing files).",
             build: (setting) => {
               setting.addButton((btn) =>
                 btn

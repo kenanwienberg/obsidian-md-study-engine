@@ -7,6 +7,7 @@ export default defineConfig([
     ignores: [
       "node_modules/**",
       "main.js",
+      "dist/**",
       "esbuild.config.mjs",
       "version-bump.mjs",
       "scripts/**",
@@ -14,6 +15,11 @@ export default defineConfig([
     ],
   },
   ...obsidianmd.configs.recommended,
+  {
+    // Standalone Node executable, embedded only as text in the mobile plugin.
+    files: ["src/cli/**/*.ts"],
+    rules: { "obsidianmd/no-nodejs-modules": "off" },
+  },
   {
     files: ["**/*.ts"],
     languageOptions: {

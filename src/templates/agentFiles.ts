@@ -245,6 +245,16 @@ export function detectExistingStudyFolder(
   return bestFolder;
 }
 
+function validationPrompt(formatPath: string, target = "<new-quiz.md>"): string {
+  const cli = formatPath.replace(/FORMAT\.md$/i, "validate.cjs");
+  return [
+    `After saving, run the trusted plugin validator from the vault root with Node.js 18.3+.`,
+    `Pass these arguments to node: ${JSON.stringify([cli, "--strict", "--json", target])}.`,
+    "Substitute the actual output path for any placeholder. Fix errors in your output and rerun until exit 0.",
+    "Check warnings. Never edit sessions. If unavailable, check manually against FORMAT.md and report that the CLI was not run.",
+  ].join(" ");
+}
+
 /** Build a ready-to-paste prompt telling the user's AI agent how to create their first mock exam. */
 export function buildFirstQuizPrompt(
   paths: StudyPaths,
@@ -260,6 +270,7 @@ export function buildFirstQuizPrompt(
     "Create a balanced mock exam (`exam: quiz`, `format: 1`) strictly from my lecture notes for the current subject, with a mix of `mc` (single & multi-select), `free` (with `points` and `### Rubric`), and `card` (answered in my own words) questions.",
     `${saveInstruction} Use globally unique \`quiz_id\` and \`question_id\` values (\`a-z0-9-\`), and double-check all \`###\` section headings against \`${paths.formatFile}\`.`,
     "Question quality: one target per question, self-contained wording that does not leak the answer, prefer why/how/difference over pure definitions, a minimal `### Solution` (background goes into `### Explanation`), and no duplicates of existing questions for this subject.",
+    validationPrompt(paths.formatFile),
     "Ask me which lecture notes or topic I want to study first if I haven't attached or named them yet.",
   ].join("\n\n");
 }
@@ -290,8 +301,9 @@ export function buildGradingPrompt(
   return [
     `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews or mistake-log notes for this subject to spot recurring weaknesses).`,
     "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
-    "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags in trailing backticks (e.g. `` `tls` `csrf` ``).",
+    "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags from this session in trailing backticks (e.g. `` `tls` `csrf` ``).",
     `Write the completed review in \`exam: review\` (\`format: 1\`) format to \`${reviewPath}\`.`,
+    validationPrompt(paths.formatFile, reviewPath),
   ].join("\n\n");
 }
 
@@ -308,6 +320,7 @@ export function buildFixQuizPrompt(
     "Reported validation errors:",
     errorList,
     "",
+    validationPrompt(formatFilePath, quizFilePath),
     "Preserve all existing question content and IDs (unless an ID is invalid or duplicated), and make sure every `###` subsection name and question property matches the specification.",
   ].join("\n");
 }
@@ -506,6 +519,14 @@ This folder provides the shared format contract (\`FORMAT.md\`) and workflow rul
 Plain Markdown files are the single source of truth — no database, no lock-in.
 
 > **Important Context Boundary:** Shared files in this \`md-study-engine/\` folder (\`FORMAT.md\`, \`AGENTS.md\`, and any optional shared \`error-types.md\` / mistake-log note) are **tool instructions and exam-habit references only**, never course content. Do **not** treat quizzes, sessions, or reviews from other subjects or semesters as study material for the student's current course. In central mode (if all subjects share this folder), only consult quizzes, sessions, or reviews whose folder, \`quiz_id\`, or \`tags\` match the current subject.
+
+## Validate agent output
+
+After creating or editing a quiz or review, run the trusted plugin CLI beside this file:
+\`node "<study-folder>/validate.cjs" --strict --json "<output.md>"\` (Node.js 18.3+).
+Fix errors in your output and rerun until exit 0. Inspect warnings. Never edit sessions.
+Include a nonempty Rubric for each free question, Feedback for each review entry and 2–5 recommendations with trailing tags from the session.
+If the CLI is unavailable, validate manually against FORMAT.md and disclose the fallback.
 
 ## Recommended Folder Architecture (Per-Module)
 Keep each subject's exams right inside that subject's own folder so subject-specific AI projects stay clean and isolated:
