@@ -858,6 +858,27 @@ describe("HubView course-part rows", () => {
       { name: "Geld und Währung (40%)", stats: "No sets yet", value: "0", empty: true },
     ]);
   });
+
+  it("omits the redundant top 'No sets yet' row when multi-part exam-only cards already show it per part", async () => {
+    const { root } = await renderHub({
+      hasFormatMd: true,
+      hasAgentsMd: true,
+      quizCount: 0,
+      entries: [],
+      frontmatter: {
+        "VWL 2/Klausur VWL 2.md": {
+          exam_date: isoInDays(60),
+          parts: ["Grundlagen Makro", "Geld und Währung"],
+        },
+      },
+    });
+    const vwl = card(root, "VWL 2");
+    expect(vwl.querySelector(".mse-dash-signals")).toBeNull();
+    expect(rows(vwl)).toEqual([
+      { name: "Grundlagen Makro", stats: "No sets yet", value: "0", empty: true },
+      { name: "Geld und Währung", stats: "No sets yet", value: "0", empty: true },
+    ]);
+  });
 });
 
 function result(sessionId: string, mcCorrect: number, mcTotal: number) {

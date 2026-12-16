@@ -1208,29 +1208,37 @@ export class HubView extends ItemView {
       menu.showAtMouseEvent(evt);
     });
 
-    // Signal metrics (calm typographic row).
-    const signals = card.createDiv({ cls: "mse-dash-signals" });
-    for (const chip of readiness.chips) {
-      signals.createSpan({
-        cls: chip.kind === "anki" ? "mse-chip is-anki" : "mse-chip",
-        text: chip.text,
-      });
-    }
-    if (readiness.chips.length === 0) {
-      signals.createSpan({
-        cls: "mse-chip",
-        text:
-          group.items.length === 0
-            ? "No sets yet"
-            : `${signal.total} question${signal.total === 1 ? "" : "s"} · not practiced yet`,
-      });
-    }
+    // Signal metrics (calm typographic row). Skip redundant "No sets yet" when every course part
+    // row below already states "No sets yet".
     const brokenCount = group.items.length - module.validCount;
-    if (brokenCount > 0) {
-      signals.createSpan({
-        cls: "mse-chip",
-        text: `${brokenCount} set${brokenCount === 1 ? "" : "s"} with errors`,
-      });
+    const partsAlreadyShowEmpty =
+      readiness.chips.length === 0 &&
+      group.items.length === 0 &&
+      brokenCount === 0 &&
+      module.parts.length >= 2;
+    if (!partsAlreadyShowEmpty) {
+      const signals = card.createDiv({ cls: "mse-dash-signals" });
+      for (const chip of readiness.chips) {
+        signals.createSpan({
+          cls: chip.kind === "anki" ? "mse-chip is-anki" : "mse-chip",
+          text: chip.text,
+        });
+      }
+      if (readiness.chips.length === 0) {
+        signals.createSpan({
+          cls: "mse-chip",
+          text:
+            group.items.length === 0
+              ? "No sets yet"
+              : `${signal.total} question${signal.total === 1 ? "" : "s"} · not practiced yet`,
+        });
+      }
+      if (brokenCount > 0) {
+        signals.createSpan({
+          cls: "mse-chip",
+          text: `${brokenCount} set${brokenCount === 1 ? "" : "s"} with errors`,
+        });
+      }
     }
 
     if (module.weakTags.length > 0) {

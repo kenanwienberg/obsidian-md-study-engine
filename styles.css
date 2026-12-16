@@ -641,7 +641,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   flex-wrap: wrap;
 }
 
-.mse-file-chip {
+.mse-hub-root .mse-setup-files-row button.mse-file-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -662,14 +662,14 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   line-height: 1;
 }
 
-.mse-file-chip.is-ready {
+.mse-hub-root .mse-setup-files-row button.mse-file-chip.is-ready {
   border-color: color-mix(in srgb, var(--mse-tone-green) 36%, transparent);
   background-color: var(--mse-tone-green-fill);
   color: var(--mse-tone-green-text);
   cursor: pointer;
 }
 
-.mse-file-chip.is-ready:hover {
+.mse-hub-root .mse-setup-files-row button.mse-file-chip.is-ready:hover {
   background-color: color-mix(in srgb, var(--mse-tone-green) 18%, transparent);
 }
 
@@ -872,10 +872,11 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
 }
 
 /* Overflow menu button (⋯) top-right of each module card */
-.mse-dash-more-btn {
+.mse-hub-root .mse-dash-card button.mse-dash-more-btn {
   flex: 0 0 auto;
   align-self: flex-start;
   width: var(--mse-hit-icon);
+  min-height: var(--mse-hit-icon);
   height: var(--mse-hit-icon);
   padding: 0;
   border: none;
@@ -892,7 +893,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     color var(--mse-dur-fast) var(--mse-ease);
 }
 
-.mse-dash-more-btn:hover {
+.mse-hub-root .mse-dash-card button.mse-dash-more-btn:hover {
   background-color: var(--mse-surface-control);
   color: var(--mse-label);
 }
@@ -903,7 +904,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
 }
 
 /* Exam countdown button */
-.mse-countdown {
+.mse-hub-root .mse-dash-card button.mse-countdown {
   display: inline-flex;
   align-items: center;
   min-height: 22px;
@@ -925,39 +926,40 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     color var(--mse-dur-fast) var(--mse-ease);
 }
 
-.mse-countdown:hover {
+.mse-hub-root .mse-dash-card button.mse-countdown:hover {
   border-color: var(--mse-accent);
+  background-color: var(--mse-surface-elevated);
   color: var(--mse-label);
 }
 
-.mse-countdown.is-unset {
+.mse-hub-root .mse-dash-card button.mse-countdown.is-unset {
   border-style: dashed;
   background-color: transparent;
   color: var(--mse-label-secondary);
 }
 
-.mse-countdown.is-soon {
+.mse-hub-root .mse-dash-card button.mse-countdown.is-soon {
   border-color: transparent;
   background-color: var(--mse-tone-yellow-fill);
   color: var(--mse-tone-yellow-text);
   font-weight: 600;
 }
 
-.mse-countdown.is-urgent {
+.mse-hub-root .mse-dash-card button.mse-countdown.is-urgent {
   border-color: transparent;
   background-color: var(--mse-tone-amber-fill);
   color: var(--mse-tone-amber-text);
   font-weight: 600;
 }
 
-.mse-countdown.is-today {
+.mse-hub-root .mse-dash-card button.mse-countdown.is-today {
   border-color: transparent;
   background-color: var(--mse-tone-red-fill);
   color: var(--mse-tone-red-text);
   font-weight: 600;
 }
 
-.mse-countdown.is-past {
+.mse-hub-root .mse-dash-card button.mse-countdown.is-past {
   color: var(--mse-label-secondary);
   text-decoration: line-through;
 }
@@ -1016,7 +1018,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   color: var(--mse-label-secondary);
 }
 
-.mse-weak-tag {
+.mse-hub-root .mse-dash-card button.mse-weak-tag {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -1033,8 +1035,9 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   transition: background-color var(--mse-dur-fast) var(--mse-ease);
 }
 
-.mse-weak-tag:hover {
+.mse-hub-root .mse-dash-card button.mse-weak-tag:hover {
   background-color: color-mix(in srgb, var(--mse-tone-red) 20%, transparent);
+  color: var(--mse-tone-red-text);
 }
 
 .mse-weak-tag-count {
@@ -1122,7 +1125,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   border-top: 1px solid var(--mse-hairline);
 }
 
-.mse-dash-actions .mse-dash-sets-toggle {
+.mse-hub-root .mse-dash-actions button.mse-dash-sets-toggle {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
@@ -1142,7 +1145,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     color var(--mse-dur-fast) var(--mse-ease);
 }
 
-.mse-dash-sets-toggle:hover {
+.mse-hub-root .mse-dash-actions button.mse-dash-sets-toggle:hover {
   background-color: var(--mse-surface-control);
   color: var(--mse-label);
 }
@@ -1666,7 +1669,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   flex-wrap: wrap;
 }
 
-.mse-nav-pill {
+.mse-exam-root .mse-question-nav button.mse-nav-pill {
   position: relative;
   min-width: 28px;
   height: 28px;
@@ -1686,17 +1689,17 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     border-color var(--mse-dur-fast) var(--mse-ease);
 }
 
-.mse-nav-pill:hover {
+.mse-exam-root .mse-question-nav button.mse-nav-pill:hover {
   background-color: var(--mse-surface-control-hover);
   color: var(--mse-label);
 }
 
-.mse-nav-pill.is-answered {
+.mse-exam-root .mse-question-nav button.mse-nav-pill.is-answered {
   background-color: var(--mse-accent-fill);
   color: var(--mse-accent-text);
 }
 
-.mse-nav-pill.is-active {
+.mse-exam-root .mse-question-nav button.mse-nav-pill.is-active {
   background-color: var(--mse-accent);
   color: var(--text-on-accent, #ffffff);
 }
@@ -2406,7 +2409,7 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   overflow-y: auto;
 }
 
-.mse-tag-pill {
+.mse-mixer-modal .mse-mixer-tags-wrap button.mse-tag-pill {
   min-height: 26px;
   padding: 3px 10px;
   height: auto;
@@ -2424,12 +2427,12 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     color var(--mse-dur-fast) var(--mse-ease);
 }
 
-.mse-tag-pill:hover {
+.mse-mixer-modal .mse-mixer-tags-wrap button.mse-tag-pill:hover {
   border-color: var(--mse-accent);
   color: var(--mse-label);
 }
 
-.mse-tag-pill.is-selected {
+.mse-mixer-modal .mse-mixer-tags-wrap button.mse-tag-pill.is-selected {
   background-color: var(--mse-accent);
   border-color: var(--mse-accent);
   color: var(--text-on-accent, #ffffff);
@@ -2557,14 +2560,14 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
     --mse-hit-icon: 44px;
   }
 
-  .mse-nav-pill {
+  .mse-exam-root .mse-question-nav button.mse-nav-pill {
     min-width: 38px;
     height: 38px;
   }
 
-  .mse-countdown,
-  .mse-weak-tag,
-  .mse-tag-pill {
+  .mse-hub-root .mse-dash-card button.mse-countdown,
+  .mse-hub-root .mse-dash-card button.mse-weak-tag,
+  .mse-mixer-modal .mse-mixer-tags-wrap button.mse-tag-pill {
     min-height: 36px;
     padding: 6px 12px;
     font-size: var(--font-ui-small);
