@@ -1945,6 +1945,34 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--mse-accent) 20%, transparent);
 }
 
+/* Write by hand (worksheet PDF) */
+.mse-handwriting {
+  margin-bottom: var(--mse-space-4);
+  padding: var(--mse-space-2) var(--mse-space-3);
+  border: 1px solid var(--mse-hairline);
+  border-radius: 8px;
+  font-size: var(--font-ui-small);
+}
+
+.mse-handwriting summary {
+  color: var(--mse-label-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.mse-handwriting p {
+  margin: var(--mse-space-2) 0;
+}
+
+.mse-handwriting-status {
+  margin-top: var(--mse-space-2);
+  color: var(--mse-label-secondary);
+}
+
+.mse-handwriting-status.is-found {
+  color: var(--text-success);
+}
+
 /* Report Disclosure */
 .mse-report-details {
   margin-top: var(--mse-space-4);

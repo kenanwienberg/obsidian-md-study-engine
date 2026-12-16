@@ -904,6 +904,7 @@ function result(sessionId: string, mcCorrect: number, mcTotal: number) {
       quizTitle: `Custom Exam ${sessionId}`,
       submittedAt: "2026-12-15T17:36:51+01:00",
       startedAt: "2026-12-15T17:35:17+01:00",
+      answers: [],
     },
     reviewFile: null,
     review: null,

@@ -8,6 +8,7 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 - Standalone validator `validate.cjs` in the shared study folder: agents check quizzes and reviews with `--strict --json` and query `pending-reviews` and `profile` read-only. Added only by "Initialize agent files"; unmodified plugin copies update automatically on load.
 - Study Hub shows the validator status and copies its path on click.
 - Answers with LaTeX (`$…$`, `$$…$$`) show a live rendered preview below the answer field, so proofs and calculations can be checked while typing.
+- Write by hand: an in-progress exam can create a printable worksheet (questions, MC tick boxes, large answer boxes; free-text questions get their own page) through Obsidian's Export to PDF. Save the filled-in PDF next to the session with a name starting with the session ID; on submit, untyped free-text and flashcard answers link to it, and the grading prompts tell the agent to read only that PDF and skip MC pages.
 - Study Hub shows how many submitted exams still have ungraded answers ("Grade N pending") and copies one prompt that grades them all, including exams older than the six results listed.
 
 ### Changed

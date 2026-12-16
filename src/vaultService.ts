@@ -26,6 +26,8 @@ import {
   parseReview,
   parseSession,
   pickClosestPath,
+  pickHandwrittenPdf,
+  worksheetNotePath,
   sessionIdFromFrontmatter,
   writeSession,
 } from "./formats";
@@ -833,7 +835,41 @@ export class VaultService {
       throw new Error("Only in-progress sessions can be aborted.");
     }
     // Respects the user's "Deleted files" preference (system trash, .trash or permanent).
+    const worksheet = this.app.vault.getAbstractFileByPath(
+      normalizePath(worksheetNotePath(file.path, session.sessionId)),
+    );
     await this.app.fileManager.trashFile(file);
+    // The blank worksheet note is plugin-generated and useless without its session.
+    if (worksheet instanceof TFile) await this.app.fileManager.trashFile(worksheet);
+  }
+
+  /**
+   * The filled-in handwritten PDF of a session: the newest PDF next to the session note whose
+   * file name starts with the session ID. Null when there is none (yet).
+   */
+  findHandwrittenPdf(sessionFilePath: string, sessionId: string): TFile | null {
+    const sessionFile = this.app.vault.getAbstractFileByPath(sessionFilePath);
+    const folder = sessionFile?.parent;
+    if (!folder) return null;
+    const pdfs = folder.children.filter(
+      (child): child is TFile => child instanceof TFile && child.extension.toLowerCase() === "pdf",
+    );
+    const picked = pickHandwrittenPdf(
+      sessionId,
+      pdfs.map((f) => ({ path: f.path, basename: f.basename, mtime: f.stat.mtime })),
+    );
+    return picked ? (pdfs.find((f) => f.path === picked.path) ?? null) : null;
+  }
+
+  /** Create or overwrite the printable worksheet note next to the session note. */
+  async writeWorksheetNote(sessionFilePath: string, sessionId: string, markdown: string): Promise<TFile> {
+    const path = normalizePath(worksheetNotePath(sessionFilePath, sessionId));
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, markdown);
+      return existing;
+    }
+    return this.app.vault.create(path, markdown);
   }
 
   /**
