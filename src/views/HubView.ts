@@ -46,7 +46,12 @@ import {
   readExamNoteParts,
 } from "../hub/subjectSignals";
 import type MdStudyEnginePlugin from "../main";
-import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
+import {
+  buildAnkiExportPrompt,
+  buildFirstQuizPrompt,
+  buildGradeAllPendingPrompt,
+  joinVaultPath,
+} from "../templates/agentFiles";
 import type {
   QuizFileEntry,
   SessionFileEntry,
@@ -285,11 +290,12 @@ export class HubView extends ItemView {
   async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
     const archivedResultIds = new Set(this.plugin.settings.archivedSessionIds);
-    const [quizzes, inProgress, recentSubmitted, archivedResults, history, status] = await Promise.all([
+    const [quizzes, inProgress, activeSubmitted, archivedResults, history, status] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
+      // All active results, newest first: the list shows six, the grading hint counts them all.
       this.plugin.vaultService.discoverRecentSubmittedSessions(
-        6,
+        Number.POSITIVE_INFINITY,
         (session) => !archivedResultIds.has(session.sessionId),
       ),
       archivedResultIds.size > 0
@@ -758,8 +764,9 @@ export class HubView extends ItemView {
     this.renderQuizList();
 
     // Section: Recent Submitted Results & Reviews
+    const recentSubmitted = activeSubmitted.slice(0, 6);
     if (recentSubmitted.length > 0 || archivedResults.length > 0) {
-      this.renderRecentResultsSection(container, recentSubmitted, archivedResults);
+      this.renderRecentResultsSection(container, recentSubmitted, archivedResults, activeSubmitted);
     }
 
     this.contentEl.scrollTop = scrollTop;
@@ -770,16 +777,64 @@ export class HubView extends ItemView {
     }
   }
 
+  /**
+   * Submitted exams whose free-text answers were never graded don't count for mistakes or
+   * readiness. Show how many there are and copy one prompt that grades them all.
+   */
+  private renderPendingGrading(
+    head: HTMLElement,
+    entries: readonly SubmittedSessionSummaryEntry[],
+  ): void {
+    const pending = entries.filter((e) => e.score.pendingAnswerIds.length > 0);
+    if (pending.length === 0) return;
+    const text = `Grade ${pending.length} pending`;
+    const control = this.createIconButton(head, {
+      icon: "copy",
+      text,
+      cls: "mse-btn-sm mse-hub-pending-grading",
+      title: `${pending.length} submitted exam${pending.length === 1 ? " has" : "s have"} ungraded answers. Copy one prompt for your agent to grade them all`,
+    });
+    control.btn.addEventListener("click", () => {
+      void (async () => {
+        const targets = pending.map((e) => ({
+          sessionFilePath: e.file.path,
+          reviewFilePath:
+            e.reviewFile?.path ??
+            joinVaultPath(
+              this.plugin.vaultService.getReviewsDirForSession(e.file.path),
+              `${e.session.sessionId}.md`,
+            ),
+          reviewExists: e.reviewFile !== null,
+        }));
+        const prompt = buildGradeAllPendingPrompt(
+          targets,
+          this.plugin.vaultService.getStudyPaths(),
+        );
+        await navigator.clipboard.writeText(prompt);
+        new Notice(`Grading prompt for ${pending.length} exam${pending.length === 1 ? "" : "s"} copied.`);
+        this.flashButtonFeedback(control, {
+          originalIcon: "copy",
+          originalText: text,
+          feedbackIcon: "check",
+          feedbackText: "Copied to clipboard",
+          variant: "ok",
+        });
+      })();
+    });
+  }
+
   private renderRecentResultsSection(
     container: HTMLElement,
     entries: readonly SubmittedSessionSummaryEntry[],
     archivedEntries: readonly SubmittedSessionSummaryEntry[] = [],
+    allActiveEntries: readonly SubmittedSessionSummaryEntry[] = entries,
   ): void {
     const section = container.createDiv({ cls: "mse-hub-section" });
     const head = section.createDiv({ cls: "mse-hub-section-head" });
     const titleWrap = head.createDiv({ cls: "mse-hub-section-title-wrap" });
     titleWrap.createEl("h2", { cls: "mse-hub-section-title", text: "Recent results & reviews" });
     titleWrap.createSpan({ cls: "mse-badge", text: String(entries.length) });
+    this.renderPendingGrading(head, allActiveEntries);
 
     const list = section.createDiv({ cls: "mse-hub-cards" });
     for (const item of entries) {

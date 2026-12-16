@@ -66,6 +66,12 @@ export function installObsidianDomHelpers(): void {
   proto["hasClass"] = function (this: HTMLElement, cls: string) {
     return this.classList.contains(cls);
   };
+  proto["hide"] = function (this: HTMLElement) {
+    this.style.display = "none";
+  };
+  proto["show"] = function (this: HTMLElement) {
+    this.style.display = "";
+  };
   proto["toggleClass"] = function (this: HTMLElement, cls: string, on: boolean) {
     this.classList.toggle(cls, on);
   };

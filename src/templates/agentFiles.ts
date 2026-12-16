@@ -289,6 +289,42 @@ export function buildAnkiExportPrompt(paths: StudyPaths): string {
   ].join("\n\n");
 }
 
+const GRADING_RULES: readonly string[] = [
+  "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
+  "Blank cards need no grading. Count them as zero in exam mode and exclude them from the maximum in practice mode. If an MC result is missing, flag it for source review and omit Overall points.",
+  "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags from this session in trailing backticks (e.g. `` `tls` `csrf` ``).",
+];
+
+/** One submitted session that still needs grading, with the review file the agent should write. */
+export interface PendingGradingTarget {
+  readonly sessionFilePath: string;
+  readonly reviewFilePath: string;
+  /** The review already exists and only some answers are missing. */
+  readonly reviewExists: boolean;
+}
+
+/** Build one prompt that grades every listed session that still has ungraded answers. */
+export function buildGradeAllPendingPrompt(
+  targets: readonly PendingGradingTarget[],
+  paths: StudyPaths,
+): string {
+  const list = targets
+    .map(
+      (t) =>
+        `- \`${t.sessionFilePath}\` → \`${t.reviewFilePath}\`${t.reviewExists ? " (review exists: add only the missing entries, keep the rest)" : ""}`,
+    )
+    .join("\n");
+  return [
+    `Read \`${paths.formatFile}\` first. These submitted sessions still have ungraded answers. Grade them one after another (session → review file):`,
+    list,
+    "For each session also read prior reviews or mistake-log notes for its subject to spot recurring weaknesses. Never edit sessions.",
+    ...GRADING_RULES,
+    "Write each review in `exam: review` (`format: 1`) format to the path given above.",
+    validationPrompt(paths.formatFile, "<each review file>"),
+    "Finally list which reviews you wrote and anything you could not grade.",
+  ].join("\n\n");
+}
+
 /** Build a ready-to-paste grading prompt tailored to the vault's resolved paths. */
 export function buildGradingPrompt(
   sessionId: string,
@@ -300,9 +336,7 @@ export function buildGradingPrompt(
   const reviewPath = joinVaultPath(targetReviewsDir, `${sessionId}.md`);
   return [
     `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews or mistake-log notes for this subject to spot recurring weaknesses).`,
-    "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
-    "Blank cards need no grading. Count them as zero in exam mode and exclude them from the maximum in practice mode. If an MC result is missing, flag it for source review and omit Overall points.",
-    "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags from this session in trailing backticks (e.g. `` `tls` `csrf` ``).",
+    ...GRADING_RULES,
     `Write the completed review in \`exam: review\` (\`format: 1\`) format to \`${reviewPath}\`.`,
     validationPrompt(paths.formatFile, reviewPath),
   ].join("\n\n");

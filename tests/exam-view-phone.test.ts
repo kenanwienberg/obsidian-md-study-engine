@@ -5,6 +5,7 @@ import type { Answer, Session } from "../src/formats";
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./mocks/obsidian")>();
   class Component {
+    register(): void {}
     addChild<T>(child: T): T {
       return child;
     }

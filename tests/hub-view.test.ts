@@ -140,6 +140,7 @@ function makePlugin(opts: HubOpts) {
       collectGradedHistory: async () => historyFor(opts),
       detectSuggestedStudyFolder: () => null,
       getStudyPaths: () => paths,
+      getReviewsDirForSession: () => "study/reviews",
       getAgentFilesStatus: () => ({
         paths,
         hasFormatMd: opts.hasFormatMd,
@@ -989,5 +990,38 @@ submitted_at: 2026-12-16T12:01:00
       ["delete", "a"],
       ["archive", "old", false],
     ]);
+  });
+
+  it("counts ungraded exams beyond the six shown and copies one prompt for all of them", async () => {
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (t: string) => void written.push(t) },
+    });
+    const ungraded = (id: string, withReview: boolean) => ({
+      ...result(id, 1, 1),
+      reviewFile: withReview ? { path: `study/reviews/${id}.md` } : null,
+      score: { ...result(id, 1, 1).score, pendingAnswerIds: [`${id}#002`], isFullyGraded: false },
+    });
+    const graded = ["a", "b", "c", "d", "e"].map((id) => result(id, 1, 1));
+    const { root } = await renderHub({
+      ...base,
+      results: [ungraded("new", true), ...graded, ungraded("old", false), ungraded("gone", false)],
+      archivedResults: ["gone"],
+    });
+    expect(cards(root).filter((c) => !c.closest("details"))).toHaveLength(6);
+    const btn = root.querySelector<HTMLButtonElement>(".mse-hub-pending-grading")!;
+    expect(btn.textContent).toBe("Grade 2 pending");
+    btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(written).toHaveLength(1);
+    expect(written[0]).toContain("- `s/new.md` → `study/reviews/new.md` (review exists");
+    expect(written[0]).toContain("- `s/old.md` → `study/reviews/old.md`\n");
+    expect(written[0]).not.toContain("gone");
+  });
+
+  it("shows no grading button when everything is graded", async () => {
+    const { root } = await renderHub({ ...base, results: [result("a", 1, 1)] });
+    expect(root.querySelector(".mse-hub-pending-grading")).toBeNull();
   });
 });

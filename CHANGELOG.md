@@ -7,8 +7,11 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 ### Added
 - Standalone validator `validate.cjs` in the shared study folder: agents check quizzes and reviews with `--strict --json` and query `pending-reviews` and `profile` read-only. Added only by "Initialize agent files"; unmodified plugin copies update automatically on load.
 - Study Hub shows the validator status and copies its path on click.
+- Answers with LaTeX (`$…$`, `$$…$$`) show a live rendered preview below the answer field, so proofs and calculations can be checked while typing.
+- Study Hub shows how many submitted exams still have ungraded answers ("Grade N pending") and copies one prompt that grades them all, including exams older than the six results listed.
 
 ### Changed
+- The results view renders your free-text and flashcard answers as Markdown, so LaTeX, lists and code show the way you wrote them.
 - One scoring rule for Hub, note banner and results view. A session shows a percentage only once every answer is graded.
 - Blank flashcards score zero in exam mode and count as mistakes. In practice mode they are skipped and excluded from the maximum.
 - MC answers without a recorded result are shown as unresolved instead of wrong.
