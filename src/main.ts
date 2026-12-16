@@ -6,7 +6,14 @@ import {
   formatAnkiPushSummary,
   pushToAnki,
 } from "./anki/ankiConnect";
-import { isInArchivedSubject, type Quiz } from "./formats";
+import {
+  type AnkiQuestionStats,
+  type AnkiReportQuestionInfo,
+  classifyAnkiStats,
+  fetchAnkiCardStats,
+  renderAnkiStatsReport,
+} from "./anki/ankiStats";
+import { groupBySubject, isInArchivedSubject, type Quiz } from "./formats";
 import {
   DEFAULT_SETTINGS,
   type MdStudyEngineSettings,
@@ -98,6 +105,16 @@ export default class MdStudyEnginePlugin extends Plugin {
       checkCallback: (checking) => {
         if (!this.isAnkiConnectAvailable()) return false;
         if (!checking) void this.pushActiveOrPickedQuizToAnki();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "pull-anki-stats",
+      name: "Pull Anki stats",
+      checkCallback: (checking) => {
+        if (!this.isAnkiConnectAvailable()) return false;
+        if (!checking) void this.pullAnkiStats();
         return true;
       },
     });
@@ -342,6 +359,82 @@ export default class MdStudyEnginePlugin extends Plugin {
     }
   }
 
+  /**
+   * Read review stats of pushed cards from Anki and write one `anki-stats.md` per subject.
+   * `subjectFolder` limits it to one subject (`""` is the vault root); omit it for all subjects.
+   */
+  async pullAnkiStats(subjectFolder?: string): Promise<void> {
+    if (!this.isAnkiConnectAvailable()) {
+      new Notice("Turn on AnkiConnect in the plugin settings first (desktop only).");
+      return;
+    }
+    const progress = new Notice("Pulling stats from Anki…", 0);
+    try {
+      const client = new AnkiConnectClient(this.settings.ankiConnectUrl);
+      const fetched = await fetchAnkiCardStats(client, { syncFirst: this.settings.ankiAutoSync });
+      const archived = this.settings.archivedSubjectFolders;
+      const entries = (await this.vaultService.discoverAllQuizzes()).filter(
+        (e): e is typeof e & { quiz: Quiz } =>
+          e.quiz !== null && !isInArchivedSubject(e.file.path, archived),
+      );
+      const groups = groupBySubject(entries, (e) => ({ title: e.quiz.title, path: e.file.path })).filter(
+        (g) => subjectFolder === undefined || g.folder === subjectFolder,
+      );
+
+      let subjects = 0;
+      let struggling = 0;
+      let unseen = 0;
+      for (const group of groups) {
+        const stats = new Map<string, AnkiQuestionStats>();
+        const questions = new Map<string, AnkiReportQuestionInfo>();
+        for (const { quiz } of group.items) {
+          for (const question of quiz.questions) {
+            const found = fetched.statsByQuestionId.get(question.questionId);
+            if (!found || stats.has(question.questionId)) continue;
+            stats.set(question.questionId, found);
+            questions.set(question.questionId, {
+              quizTitle: quiz.title,
+              questionMd: question.questionMd,
+            });
+          }
+        }
+        if (stats.size === 0) continue;
+        const markdown = renderAnkiStatsReport({
+          subjectLabel: group.name,
+          stats,
+          questions,
+          now: new Date(),
+          synced: fetched.synced,
+          syncError: fetched.syncError,
+        });
+        await this.vaultService.writeAnkiStatsReport(group.folder, markdown);
+        subjects++;
+        for (const s of stats.values()) {
+          const cls = classifyAnkiStats(s);
+          if (cls === "struggling") struggling++;
+          else if (cls === "unseen") unseen++;
+        }
+      }
+      progress.hide();
+
+      if (subjects === 0) {
+        new Notice(
+          "No pushed cards found in Anki for your sets yet. Push a set to Anki first, then pull again.",
+          8000,
+        );
+        return;
+      }
+      let text = `Anki stats updated for ${subjects} subject${subjects === 1 ? "" : "s"}: ${struggling} struggling, ${unseen} unseen.`;
+      if (fetched.synced === false) {
+        text += " AnkiWeb sync failed, so these numbers come from the local collection.";
+      }
+      new Notice(text, 8000);
+    } catch (err: unknown) {
+      progress.hide();
+      new Notice(ankiConnectTroubleshooting(err), 10000);
+    }
+  }
+
   private async pushActiveOrPickedQuizToAnki(): Promise<void> {
     const file = this.app.workspace.getActiveFile();
     if (file && this.vaultService.getCachedDocumentType(file) === "quiz") {
@@ -381,9 +474,10 @@ export default class MdStudyEnginePlugin extends Plugin {
       return;
     }
 
-    const [weakQuestionIds, practicedQuestionIds] = await Promise.all([
+    const [weakQuestionIds, practicedQuestionIds, ankiStrugglingIds] = await Promise.all([
       this.vaultService.collectWeakQuestionIds(),
       this.vaultService.collectPracticedQuestionIds(),
+      this.vaultService.collectAnkiStrugglingQuestionIds(),
     ]);
     new CustomExamModal(
       this.app,
@@ -392,6 +486,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       weakQuestionIds,
       practicedQuestionIds,
       preset,
+      ankiStrugglingIds,
     ).open();
   }
 

@@ -50,6 +50,7 @@ function openModal(
   weakQuestionIds: ReadonlySet<string> = new Set(),
   practicedQuestionIds: ReadonlySet<string> = new Set(),
   preset: ConstructorParameters<typeof CustomExamModal>[5] = {},
+  ankiStrugglingIds: ReadonlySet<string> = new Set(),
 ) {
   const plugin = {
     vaultService: { getCustomExamSessionsDir: () => "sessions" },
@@ -66,6 +67,7 @@ function openModal(
     weakQuestionIds,
     practicedQuestionIds,
     preset,
+    ankiStrugglingIds,
   );
   modal.open();
   const root = modal.contentEl;
@@ -108,6 +110,20 @@ describe("CustomExamModal subject picker", () => {
     expect(unpracticed?.querySelector("input")?.checked).toBe(true);
     expect(badge()).toMatch(/^2 matching questions/);
     expect(startBtn()?.disabled).toBe(false);
+  });
+
+  it("offers 'Struggled in Anki' only when a report lists struggling questions", () => {
+    const hasToggle = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll("label")).some((l) => l.textContent === "Struggled in Anki");
+    expect(hasToggle(openModal().root)).toBe(false);
+    document.body.replaceChildren();
+    const { root, badge } = openModal(new Set(), new Set(), { subjectKey: `folder:${NET}` }, new Set(["net-1-1"]));
+    expect(hasToggle(root)).toBe(true);
+    const label = Array.from(root.querySelectorAll("label")).find(
+      (l) => l.textContent === "Struggled in Anki",
+    )!;
+    click(label.querySelector("input")!);
+    expect(badge()).toMatch(/^1 matching question/);
   });
 
   it("opens with nothing selected", () => {

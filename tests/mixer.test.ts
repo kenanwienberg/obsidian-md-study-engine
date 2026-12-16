@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type Question,
   type Quiz,
   buildCustomExamQuiz,
   collectAvailableTags,
@@ -217,5 +218,39 @@ describe("custom exam mixer", () => {
     expect(quizIds.size).toBe(2);
     // 1 pt = 1 min auto time limit
     expect(balanced!.timeMin).toBe(Math.ceil(drawnPts));
+  });
+});
+
+describe("onlyAnkiStruggling", () => {
+  const mk = (id: string): Question =>
+    ({ questionId: id, quizId: "q", type: "mc", tags: [], points: 1 }) as unknown as Question;
+  const quiz = { quizId: "q", questions: [mk("a"), mk("b"), mk("c")] } as unknown as Quiz;
+  const ids = (qs: Question[]) => qs.map((x) => x.questionId);
+
+  it("is unchanged when not set", () => {
+    expect(ids(filterQuestionsForCustomExam([quiz], {}))).toEqual(["a", "b", "c"]);
+    expect(
+      ids(filterQuestionsForCustomExam([quiz], { ankiStrugglingIds: new Set(["a"]) })),
+    ).toEqual(["a", "b", "c"]);
+  });
+
+  it("restricts to struggling ids, and to nothing without ids", () => {
+    const on = { onlyAnkiStruggling: true };
+    expect(
+      ids(filterQuestionsForCustomExam([quiz], { ...on, ankiStrugglingIds: new Set(["b"]) })),
+    ).toEqual(["b"]);
+    expect(ids(filterQuestionsForCustomExam([quiz], on))).toEqual([]);
+  });
+
+  it("unions with other focus ids", () => {
+    expect(
+      ids(
+        filterQuestionsForCustomExam([quiz], {
+          onlyQuestionIds: new Set(["a"]),
+          onlyAnkiStruggling: true,
+          ankiStrugglingIds: new Set(["c"]),
+        }),
+      ),
+    ).toEqual(["a", "c"]);
   });
 });

@@ -16,6 +16,12 @@ export interface CustomExamFilter {
   readonly tags?: readonly string[];
   /** Optional allow-list of question IDs (e.g. "repeat mistakes"). Undefined allows all questions. */
   readonly onlyQuestionIds?: ReadonlySet<string>;
+  /**
+   * Only questions that struggled in Anki (`ankiStrugglingIds`). Like the other focus options it
+   * is unioned with `onlyQuestionIds`: with both set, a question qualifies if it is in either.
+   */
+  readonly onlyAnkiStruggling?: boolean;
+  readonly ankiStrugglingIds?: ReadonlySet<string>;
   /** Draw by question count (default) or by target total points (e.g. 60 or 120 pts). */
   readonly targetMode?: CustomExamTargetMode;
   /** Maximum number of questions to draw when targetMode === "count". */
@@ -47,7 +53,10 @@ export interface PoolStats {
 /** Filter questions across quizzes by quiz IDs, question types, and optional topic tags. */
 export function filterQuestionsForCustomExam(
   quizzes: readonly Quiz[],
-  filter: Pick<CustomExamFilter, "quizIds" | "types" | "tags" | "onlyQuestionIds">,
+  filter: Pick<
+    CustomExamFilter,
+    "quizIds" | "types" | "tags" | "onlyQuestionIds" | "onlyAnkiStruggling" | "ankiStrugglingIds"
+  >,
 ): Question[] {
   const quizIdSet =
     filter.quizIds && filter.quizIds.length > 0 ? new Set(filter.quizIds) : null;
@@ -56,6 +65,14 @@ export function filterQuestionsForCustomExam(
     filter.tags && filter.tags.length > 0
       ? new Set(filter.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))
       : null;
+
+  const ankiIds = filter.onlyAnkiStruggling ? (filter.ankiStrugglingIds ?? new Set<string>()) : null;
+  const inFocus = (questionId: string): boolean => {
+    if (!filter.onlyQuestionIds && !ankiIds) return true;
+    return (
+      (filter.onlyQuestionIds?.has(questionId) ?? false) || (ankiIds?.has(questionId) ?? false)
+    );
+  };
 
   const seenIds = new Set<string>();
   const matched: Question[] = [];
@@ -68,7 +85,7 @@ export function filterQuestionsForCustomExam(
       if (seenIds.has(question.questionId)) {
         continue;
       }
-      if (filter.onlyQuestionIds && !filter.onlyQuestionIds.has(question.questionId)) {
+      if (!inFocus(question.questionId)) {
         continue;
       }
       if (typeSet && !typeSet.has(question.type)) {

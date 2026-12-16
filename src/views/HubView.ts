@@ -230,6 +230,21 @@ export class HubView extends ItemView {
       void this.plugin.openCustomExamMixer();
     });
 
+    if (this.plugin.isAnkiConnectAvailable()) {
+      const pullControl = this.createIconButton(headerActions, {
+        icon: "refresh-cw",
+        text: "Pull Anki stats",
+        cls: "mse-btn-sm",
+        title: "Read your Anki review history into anki-stats.md for each subject",
+      });
+      pullControl.btn.addEventListener("click", () => {
+        pullControl.btn.disabled = true;
+        void this.plugin.pullAnkiStats().finally(() => {
+          pullControl.btn.disabled = false;
+        });
+      });
+    }
+
     const validateControl = this.createIconButton(headerActions, {
       icon: "shield-check",
       text: "Validate sets",

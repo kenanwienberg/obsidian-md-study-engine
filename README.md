@@ -33,6 +33,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
 - **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
 - **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
+- **Pull Anki stats (desktop):** reads review history back from Anki (lapses, Again/Hard rate, intervals) and writes `<subject>/anki-stats.md` with weakest topics and struggling questions, readable by you and your agent. The mixer's **Struggled in Anki** focus option uses it, also when Anki is closed or on mobile.
 
 <details>
 <summary>More screenshots</summary>
@@ -194,7 +195,7 @@ The results view shows your score, the agent's feedback per question and recomme
 
 ## Privacy and permissions
 
-- **Local only:** no telemetry, no accounts or API keys, and no external servers. The one optional exception is the opt-in AnkiConnect push (off by default, desktop only): it sends your questions to the AnkiConnect add-on of your own Anki, by default at `http://127.0.0.1:8765` on your machine. Nothing is sent unless you click a push button or run the push command.
+- **Local only:** no telemetry, no accounts or API keys, and no external servers. The one optional exception is the opt-in AnkiConnect push (off by default, desktop only): it sends your questions to, and reads review statistics from, the AnkiConnect add-on of your own Anki, by default at `http://127.0.0.1:8765` on your machine. Nothing is sent unless you click a push button or run the push or pull command.
 - **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions and reviews wherever you keep them. It reads only notes with `exam:` frontmatter and writes only its own session notes, `FORMAT.md`, `AGENTS.md` and the optional demo set.
 - **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 - **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.

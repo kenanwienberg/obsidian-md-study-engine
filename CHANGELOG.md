@@ -6,6 +6,7 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 
 ### Added
 - **Optional AnkiConnect push (desktop, off by default):** Enable AnkiConnect in plugin settings to push a full quiz set (from the Study Hub, note cover/banner, or the *Push quiz set to Anki* command) or only the missed/weak questions from an exam result straight to a running Anki instance. Uses Obsidian's `requestUrl` (no CORS setup needed), creates a language-independent `Mockdown Exams` note type, updates existing notes in place via `mse-id:<question_id>` tags without writing IDs into your notes (keeping review/FSRS history intact), supports an optional root deck prefix, and can trigger AnkiWeb sync afterwards.
+- **Pull Anki stats:** With AnkiConnect enabled, the *Pull Anki stats* command and Study Hub button read lapses, Again/Hard rates, intervals and review times of pushed cards and write `<subject>/anki-stats.md` (weakest topics, struggling and unseen questions; no `exam:` key, so it is never treated as a quiz). The Custom Exam Mixer gets a **Struggled in Anki** focus option, shown only when such a report exists, that works offline from the note and combines with the other focus options (a question qualifies if it matches any).
 - **Installable AI agent skill:** Added `.agents/skills/mockdown-exams/SKILL.md` (with `references/format.md`) so coding agents can install the authoring, grading, and follow-up drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
 
 ### Changed

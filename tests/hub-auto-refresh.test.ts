@@ -27,6 +27,7 @@ function makeHub(docTypes: Record<string, string | null> = {}, knownPaths: strin
   const discoverAllQuizzes = vi.fn(async () => []);
   const plugin = {
     settings: { archivedSubjectFolders: [], archivedSessionIds: [] },
+    isAnkiConnectAvailable: () => false,
     vaultService: {
       discoverAllQuizzes,
       discoverInProgressSessions: async () => [],

@@ -1,4 +1,5 @@
 import { type App, TFile, TFolder, normalizePath } from "obsidian";
+import { parseAnkiStatsStrugglingIds } from "./anki/ankiStats";
 import {
   CUSTOM_QUIZ_ID,
   type FormatError,
@@ -654,6 +655,52 @@ export class VaultService {
       });
     }
     return results;
+  }
+
+  /** Where a subject's Anki report lives: in its module folder, or the study folder for the vault root. */
+  getAnkiStatsPath(subjectFolder: string): string {
+    const folder = normalizePath(subjectFolder || this.getStudyPaths().studyFolder || "");
+    return folder && folder !== "/" ? `${folder}/anki-stats.md` : "anki-stats.md";
+  }
+
+  /** Create or overwrite `<subject>/anki-stats.md`. */
+  async writeAnkiStatsReport(subjectFolder: string, markdown: string): Promise<TFile> {
+    const path = this.getAnkiStatsPath(subjectFolder);
+    const slash = path.lastIndexOf("/");
+    if (slash > 0) await this.ensureFolder(path.slice(0, slash));
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, markdown);
+      return existing;
+    }
+    return this.app.vault.create(path, markdown);
+  }
+
+  /**
+   * Question IDs listed as struggling in any `anki-stats.md` report in the vault. Works offline:
+   * it only reads the notes, never Anki.
+   */
+  async collectAnkiStrugglingQuestionIds(): Promise<Set<string>> {
+    const ids = new Set<string>();
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const fm: Record<string, unknown> | undefined =
+        this.app.metadataCache.getFileCache(file)?.frontmatter;
+      if (fm) {
+        if (fm["kind"] !== "anki-stats" || fm["generated_by"] !== "mockdown-exams") continue;
+        const listed = fm["struggling_ids"];
+        if (Array.isArray(listed)) {
+          for (const id of listed as unknown[]) {
+            if (typeof id === "string" && id) ids.add(id);
+          }
+          continue;
+        }
+      } else if (file.name !== "anki-stats.md") {
+        continue; // not indexed yet: only worth reading under the report's own file name
+      }
+      const content = await this.app.vault.cachedRead(file);
+      for (const id of parseAnkiStatsStrugglingIds(content)) ids.add(id);
+    }
+    return ids;
   }
 
   /** Ensure every segment of a vault-relative folder path exists. */

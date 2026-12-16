@@ -55,6 +55,9 @@ export class CustomExamModal extends Modal {
   /** Questions answered in at least one submitted session (see formats/coverage.ts). */
   private readonly practicedQuestionIds: ReadonlySet<string>;
   private onlyUnpracticed = false;
+  /** Questions listed as struggling in an `anki-stats.md` report (empty: the toggle is hidden). */
+  private readonly ankiStrugglingIds: ReadonlySet<string>;
+  private onlyAnkiStruggling = false;
   private selectedTypes: Set<QuestionType> = new Set(["mc", "free", "card"]);
   private selectedTags: Set<string> = new Set();
 
@@ -86,8 +89,10 @@ export class CustomExamModal extends Modal {
     weakQuestionIds: ReadonlySet<string> = new Set(),
     practicedQuestionIds: ReadonlySet<string> = new Set(),
     preset: CustomExamPreset = {},
+    ankiStrugglingIds: ReadonlySet<string> = new Set(),
   ) {
     super(app);
+    this.ankiStrugglingIds = ankiStrugglingIds;
     this.plugin = plugin;
     this.weakQuestionIds = weakQuestionIds;
     this.practicedQuestionIds = practicedQuestionIds;
@@ -219,6 +224,16 @@ export class CustomExamModal extends Modal {
       this.onlyUnpracticed = unpracticedInput.checked;
       this.refreshMatchSummary();
     });
+    if (this.ankiStrugglingIds.size > 0) {
+      const ankiLabel = focusList.createEl("label", { cls: "mse-chip-toggle" });
+      const ankiInput = ankiLabel.createEl("input", { attr: { type: "checkbox" } });
+      ankiInput.checked = this.onlyAnkiStruggling;
+      ankiLabel.createSpan({ text: "Struggled in Anki" });
+      ankiInput.addEventListener("change", () => {
+        this.onlyAnkiStruggling = ankiInput.checked;
+        this.refreshMatchSummary();
+      });
+    }
     this.mistakesNoteEl = mistakesSection.createDiv({ cls: "mse-muted mse-mixer-focus-note" });
 
     // 3. Optional tag filter
@@ -533,6 +548,8 @@ export class CustomExamModal extends Modal {
             types: [...this.selectedTypes],
             tags: [...this.selectedTags],
             onlyQuestionIds: this.getFocusQuestionIds(),
+            onlyAnkiStruggling: this.onlyAnkiStruggling,
+            ankiStrugglingIds: this.ankiStrugglingIds,
           });
 
     this.refreshMistakesNote(selectedQuizzes);
@@ -652,6 +669,8 @@ export class CustomExamModal extends Modal {
         types: [...this.selectedTypes],
         tags: [...this.selectedTags],
         onlyQuestionIds: this.getFocusQuestionIds(),
+        onlyAnkiStruggling: this.onlyAnkiStruggling,
+        ankiStrugglingIds: this.ankiStrugglingIds,
         targetMode: this.targetMode,
         count: this.desiredCount,
         targetPoints: this.desiredPoints,

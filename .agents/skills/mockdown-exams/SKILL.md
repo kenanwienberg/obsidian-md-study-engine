@@ -42,6 +42,7 @@ In central mode, files live under `md-study-engine/` (`quizzes/<subject>/`, `ses
 
 ### 1. Create a Quiz Set
 1. Read the target course materials and scan existing `<subject>/quizzes/*.md` files to avoid duplicating already-covered questions and to pick globally unique `quiz_id` and `question_id` values (`a-z0-9-`, e.g. `wr-v1-001`).
+   If `<subject>/anki-stats.md` exists, read it too: it lists the questions and topics the student struggled with in Anki.
 2. Use your judgment on scope, difficulty, and mix of `mc` (single or multi-select), `free` (requires `points` and benefits from `### Rubric`), and `card` (short own-words recall; translates cleanest to Anki). When working from a professor's review sheet or sample exam, stay faithful to its coverage and references (`- reference:`).
 3. Keep `### Solution` concise (what earns full credit) and put optional extra context in `### Explanation`.
 4. Verify strict schema compliance against [`references/format.md`](references/format.md):
@@ -64,5 +65,5 @@ In central mode, files live under `md-study-engine/` (`quizzes/<subject>/`, `ses
    - Reuse existing slugs from `error-types.md` under `- error_types:` when present; list new suggestions under `## Suggested Error Types` without editing `error-types.md` unasked.
 
 ### 4. Generate Targeted Follow-Up Practice
-1. Read recent `reviews/`, `sessions/`, and any mistake-log note for the **current subject**.
+1. Read recent `reviews/`, `sessions/`, and any mistake-log note for the **current subject**. If `<subject>/anki-stats.md` exists, read it too: it lists the questions and topics the student struggled with in Anki.
 2. Create a focused drill set at `<subject>/quizzes/targeted-<YYYY-MM-DD>.md` (unique `quiz_id` and `question_id`s) addressing recurring weaknesses, missed/guessed items, and open recommendations.
