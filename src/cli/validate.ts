@@ -1,45 +1,27 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  checkQuizzesUniqueness, createFormatError, detectDocumentType, documentTypeFromFrontmatter,
-  FormatException, formatErrorToString, parseFrontmatter, parseQuiz, parseReview, parseSession, validateReview, type Quiz,
+  checkQuizzesUniqueness, createFormatError,
+  FormatException, formatErrorToString, parseQuiz, parseReview, parseSession, validateReview, type Quiz,
 } from "../formats";
+import { identify, markdown, read } from "./files";
+import { queryVault, renderQuery } from "./queries";
 import { checkReview, checkRubrics, diagnostic, type Diagnostic } from "../formats/validation";
 
 function print(text: string) { process.stdout.write(text + "\n"); }
 
-const usage = "node validate.cjs [--strict] [--json] [--catalog path] [--vault folder] [file.md ...]";
-const read = (file: string) => readFileSync(file, "utf8");
-
-function* markdown(folder: string): Generator<string> {
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) yield* markdown(path);
-    else if (entry.isFile() && /\.md$/i.test(path)) yield path;
-  }
-}
-
+const usage = [
+  "node validate.cjs [--strict] [--json] [--catalog path] [--vault folder] [file.md ...]",
+  "node validate.cjs pending-reviews [--vault folder] [--subject relative-folder] [--json]",
+  "node validate.cjs profile [--vault folder] [--subject relative-folder] [--json]",
+].join("\n");
 function loadCatalog(root: string, explicit?: string): Set<string> | undefined {
   const paths = [root, __dirname].flatMap(dir =>
     ["error-types.md", "fehlertypen.md"].map(name => join(dir, name)));
   const file = explicit ?? paths.find(p => existsSync(p));
   if (!file) return undefined;
   return new Set([...read(file).matchAll(/^-\s+`?([\w-]+)`?\s*:/gm)].map(m => m[1]!));
-}
-
-// Vaults also contain unrelated Markdown. Only surface YAML errors for study notes.
-function identify(path: string, text: string, explicit: boolean) {
-  if (explicit) return documentTypeFromFrontmatter(parseFrontmatter(text, path).data);
-  if (!text.trimStart().startsWith("---")) return null;
-  const type = detectDocumentType(text);
-  if (type) return type;
-  const header = text.split(/\n---/, 1)[0]!;
-  if (/^(?:exam|lernapp):[ \t]*["']?(?:quiz|session|review|sitzung|bewertung)\b/im.test(header)) {
-    parseFrontmatter(text, path);
-  }
-  return null;
 }
 
 function validate(files: string[], strict: boolean, vault?: string, catalog?: string) {
@@ -108,11 +90,17 @@ function validate(files: string[], strict: boolean, vault?: string, catalog?: st
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     strict: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean" },
-    vault: { type: "string" }, catalog: { type: "string" },
+    vault: { type: "string" }, subject: { type: "string" }, catalog: { type: "string" },
   } });
+  const command = positionals[0];
   if (values.help) print(usage);
-  else {
-    if (!values.vault && !positionals.length) throw new Error(usage);
+  else if (command === "profile" || command === "pending-reviews") {
+    if (positionals.length !== 1 || values.strict || values.catalog !== undefined) throw new Error(usage);
+    const result = queryVault(command, resolve(values.vault ?? "."), values.subject);
+    print(values.json ? JSON.stringify(result) : renderQuery(result));
+    process.exitCode = result.ok ? 0 : 1;
+  } else {
+    if (values.subject !== undefined || (!values.vault && !positionals.length)) throw new Error(usage);
     const result = validate(positionals, !!values.strict, values.vault, values.catalog);
     if (values.json) print(JSON.stringify(result));
     else {

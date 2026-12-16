@@ -17,7 +17,9 @@ import {
   subsectionContent,
   valueAsIsoString,
 } from "./common";
+import { isAnswered } from "./coverage";
 import type {
+  Answer,
   NewErrorTypeSuggestion,
   QuestionCorrection,
   Recommendation,
@@ -277,6 +279,13 @@ export function parseReview(
   return review;
 }
 
+/** Shared by the score, history, agent handoff and CLI. Only submitted sessions are scored. */
+export function gradingKind(answer: Answer, mode: Session["mode"]) {
+  if (answer.type === "mc") return answer.result === null ? "unresolved" : "mc";
+  if (answer.type === "card" && !isAnswered(answer)) return mode === "practice" ? "skipped" : "blank";
+  return "agent";
+}
+
 /** Validate a parsed review against its session, skipping invalid entries with notices. */
 export function validateReview(review: Review, session: Session): Review {
   const newNotices: ReviewNotice[] = [...review.notices];
@@ -292,6 +301,7 @@ export function validateReview(review: Review, session: Session): Review {
       answerId: null,
       path: review.path,
     });
+    return { ...review, entries: {}, notices: newNotices };
   }
 
   for (const [answerId, entry] of Object.entries(review.entries)) {
@@ -308,8 +318,15 @@ export function validateReview(review: Review, session: Session): Review {
     }
 
     let points = entry.points;
-    if (answer.type === "mc") {
-      // MC scores are determined deterministically by the plugin; LLM value ignored.
+    const kind = gradingKind(answer, session.mode);
+    if (kind !== "agent") {
+      if ((kind === "blank" || kind === "skipped") && points !== null && points !== 0) {
+        newNotices.push({
+          kind: "invalid_points",
+          message: "An unanswered card cannot receive points. Score ignored.",
+          line: entry.line, answerId, path: review.path,
+        });
+      }
       points = null;
     } else {
       if (points === null) {
@@ -359,6 +376,10 @@ export interface SessionScoreSummary {
   readonly mcTotal: number;
   readonly openGradedCount: number;
   readonly openTotalCount: number;
+  readonly pendingAnswerIds: readonly string[];
+  readonly unresolvedMcIds: readonly string[];
+  readonly skippedCards: number;
+  readonly blankExamCards: number;
   readonly isFullyGraded: boolean;
 }
 
@@ -375,39 +396,73 @@ export function computeSessionScore(
   let openGradedCount = 0;
   let openTotalCount = 0;
 
+  const pendingAnswerIds: string[] = [];
+  const unresolvedMcIds: string[] = [];
+  let skippedCards = 0;
+  let blankExamCards = 0;
+
   for (const answer of session.answers) {
+    const kind = gradingKind(answer, session.mode);
+    if (kind === "skipped") {
+      skippedCards++;
+      continue;
+    }
     maxPoints += answer.maxPoints;
-    if (answer.type === "mc") {
-      mcTotal += 1;
-      gradedMaxPoints += answer.maxPoints;
+    if (kind === "unresolved") {
+      unresolvedMcIds.push(answer.answerId);
+      continue;
+    }
+    if (kind === "agent") {
+      openTotalCount++;
+      const points = review?.entries[answer.answerId]?.points;
+      if (points == null) {
+        pendingAnswerIds.push(answer.answerId);
+        continue;
+      }
+      openGradedCount++;
+      earnedPoints += points;
+    } else if (kind === "blank") {
+      blankExamCards++;
+    } else {
+      mcTotal++;
       if (answer.result === "correct") {
-        mcCorrect += 1;
+        mcCorrect++;
         earnedPoints += answer.maxPoints;
       }
-    } else {
-      openTotalCount += 1;
-      const entry = review?.entries[answer.answerId];
-      if (entry && entry.points !== null) {
-        openGradedCount += 1;
-        gradedMaxPoints += answer.maxPoints;
-        earnedPoints += entry.points;
-      }
     }
+    gradedMaxPoints += answer.maxPoints;
   }
 
-  const isFullyGraded = openTotalCount === 0 || openGradedCount === openTotalCount;
-  const percent =
-    gradedMaxPoints > 0 ? Math.round((earnedPoints / gradedMaxPoints) * 100) : null;
+  const isFullyGraded = !pendingAnswerIds.length && !unresolvedMcIds.length;
+  const percent = isFullyGraded && maxPoints > 0 ? Math.round((earnedPoints / maxPoints) * 100) : null;
 
   return {
-    earnedPoints,
-    maxPoints,
-    gradedMaxPoints,
-    percent,
-    mcCorrect,
-    mcTotal,
-    openGradedCount,
-    openTotalCount,
-    isFullyGraded,
+    earnedPoints, maxPoints, gradedMaxPoints, percent, mcCorrect, mcTotal,
+    openGradedCount, openTotalCount, pendingAnswerIds, unresolvedMcIds,
+    skippedCards, blankExamCards, isFullyGraded,
   };
+}
+
+/** Keep the denominator and completion state identical in the Hub, note and results view. */
+export function formatSessionScore(score: SessionScoreSummary, reviewed: boolean, mcLabel = "MC"): string {
+  const parts: string[] = [];
+  if (!score.isFullyGraded) {
+    if (score.gradedMaxPoints > 0) {
+      parts.push(`${formatNumber(score.earnedPoints)} / ${formatNumber(score.gradedMaxPoints)} graded pts`);
+    }
+    if (score.pendingAnswerIds.length) parts.push(`Awaiting AI review (${score.pendingAnswerIds.length})`);
+    if (score.unresolvedMcIds.length) parts.push(`Unresolved MC (${score.unresolvedMcIds.length})`);
+  } else if (score.maxPoints > 0) {
+    if (!reviewed && score.mcTotal > 0 && score.mcTotal === score.maxPoints &&
+        score.mcCorrect === score.earnedPoints && !score.blankExamCards && !score.skippedCards) {
+      parts.push(`${mcLabel}: ${score.mcCorrect} / ${score.mcTotal} (${score.percent}%)`);
+    } else {
+      parts.push(reviewed ? "Reviewed" : "Score");
+      parts.push(`${formatNumber(score.earnedPoints)} / ${formatNumber(score.maxPoints)} pts (${score.percent}%)`);
+    }
+  } else {
+    parts.push("No scored questions");
+  }
+  if (score.skippedCards) parts.push(`${score.skippedCards} skipped`);
+  return parts.join(" · ");
 }

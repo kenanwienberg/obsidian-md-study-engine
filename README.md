@@ -194,6 +194,12 @@ After **Submit**, multiple choice is graded instantly. Click **Copy grading prom
 ### 5. Results and review
 The results view shows your score, the agent's feedback per question and recommended next steps. Use **Repeat mistakes** or **Not practiced yet** in the mixer for the next round.
 
+Free-text answers always need a grade, even when blank. Cards only need one when answered.
+A blank exam card earns zero. A blank practice card is skipped and excluded from the maximum.
+A missing MC result is marked unresolved. Check the source quiz before the next attempt.
+The Hub and results view show only graded points while a score is incomplete. Final percentages
+require a complete score and a positive maximum.
+
 ### Exam dates and readiness
 Each subject card in the Study Hub shows a countdown to its exam. The date comes from:
 
@@ -259,6 +265,31 @@ node md-study-engine/validate.cjs --vault . --strict
 - `--json` emits counts and diagnostics on stdout. Exit status 0 means no errors, 1 means validation failed, 2 means invalid invocation or scan failure.
 
 Developers can run `npm run build:cli` to produce `dist/validate.cjs`. The plugin build embeds the same bundle as text.
+
+### Read-only queries for agents
+
+Run the same CLI from the vault root, or set `--vault <folder>`. Omit `--json` for plain text.
+
+```sh
+node md-study-engine/validate.cjs pending-reviews --json
+node md-study-engine/validate.cjs profile --subject "Fall 2026/Economics" --json
+```
+
+- **pending-reviews** lists submitted sessions needing attention, with relative session and review paths.
+  Grade only `pendingAnswerIds`. Check `invalidEntries` before editing a review. Unresolved MC results
+  appear separately in `unresolvedMcIds` and do not require agent points.
+- **profile** groups submitted attempts by subject. It uses the Hub's coverage, latest grades, readiness
+  and weak topics (including local Anki reports). Coverage is a fraction. Attempts exclude skipped
+  practice cards. A guessed correct MC still counts as weak for practice. `repeatedWeak` counts
+  historical weak attempts, even if the latest answer was correct. Recommendation references give the
+  review path, one-based list position and tags matching currently weak exam questions.
+- **Scope.** `--subject` selects an exact vault-relative subject folder (use `.` for the root).
+  Both queries scan the vault so central mixed exams can be split by source question ID. Unmatched
+  or ambiguous answers count toward the vault-wide `unassignedAnswers` and are excluded from subject
+  reports. Use unfiltered `pending-reviews` to include them. Preserve other subjects' entries in mixed reviews.
+- **Output.** JSON reports use `version: 1`. Both commands omit answer text, solutions and feedback.
+  They write no files and make no network requests. Exit 0 includes successful queries with outstanding
+  grades. Exit 1 indicates scan issues in a partial report, and exit 2 indicates a usage or fatal error.
 
 ## Privacy and permissions
 

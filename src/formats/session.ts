@@ -806,8 +806,13 @@ export function writeSession(session: Session): string {
     lines.push("");
     lines.push("## Summary");
     if (mcAnswers.length > 0) {
-      const mcCorrect = mcAnswers.filter((a) => a.result === "correct").length;
-      lines.push(`- MC: ${mcCorrect} / ${mcAnswers.length} correct`);
+      const graded = mcAnswers.filter((a) => a.result !== null);
+      const mcCorrect = graded.filter((a) => a.result === "correct").length;
+      const unresolved = mcAnswers.length - graded.length;
+      const parts = [];
+      if (graded.length) parts.push(`${mcCorrect} / ${graded.length} correct`);
+      if (unresolved) parts.push(`${unresolved} not graded`);
+      lines.push(`- MC: ${parts.join(", ")}`);
     }
     if (freeAnswers.length > 0) {
       const unit = freeAnswers.length === 1 ? "answer" : "answers";

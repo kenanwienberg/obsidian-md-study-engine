@@ -4,6 +4,7 @@
  * decides. A question stays in the pool until it is answered correctly (and confidently) once.
  */
 
+import { gradingKind } from "./review";
 import type { Answer, Review, Session } from "./models";
 
 export interface GradedAttemptSource {
@@ -17,9 +18,11 @@ export type AttemptOutcome = "weak" | "ok";
  * Outcome of one answer, or `null` when it is not graded yet (open answer without review points).
  * MC: incorrect or marked "guessed" counts as weak. Free/card: fewer points than the maximum.
  */
-export function classifyAttempt(answer: Answer, review: Review | null): AttemptOutcome | null {
-  if (answer.type === "mc") {
-    if (answer.result === null) return null;
+export function classifyAttempt(answer: Answer, review: Review | null, mode: Session["mode"] = "exam"): AttemptOutcome | null {
+  const kind = gradingKind(answer, mode);
+  if (kind === "skipped" || kind === "unresolved") return null;
+  if (kind === "blank") return "weak";
+  if (kind === "mc") {
     return answer.result === "correct" && !answer.guessed ? "ok" : "weak";
   }
   const entry = review?.entries[answer.answerId];
@@ -42,7 +45,7 @@ export function collectLatestOutcomes(
   const latest = new Map<string, AttemptOutcome>();
   for (const { session, review } of submitted) {
     for (const answer of session.answers) {
-      const outcome = classifyAttempt(answer, review);
+      const outcome = classifyAttempt(answer, review, session.mode);
       if (outcome !== null) {
         latest.set(answer.questionId, outcome);
       }

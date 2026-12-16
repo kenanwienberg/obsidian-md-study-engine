@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 // `obsidian` resolves to tests/mocks/obsidian.ts (see vitest.config.ts).
 import { Menu as MockMenu } from "./mocks/obsidian";
-import { localIsoDate } from "../src/formats";
+import { computeSessionScore, localIsoDate, parseSession, type Session } from "../src/formats";
 import { compareDashboardModules, HubView } from "../src/views/HubView";
 
 type HubOpts = {
@@ -906,7 +906,12 @@ function result(sessionId: string, mcCorrect: number, mcTotal: number) {
     },
     reviewFile: null,
     review: null,
-    score: { mcCorrect, mcTotal, openTotalCount: 0, percent: null },
+    score: computeSessionScore({
+      answers: Array.from({ length: mcTotal }, (_, index) => ({
+        type: "mc", result: index < mcCorrect ? "correct" : "incorrect", maxPoints: 1,
+      })),
+      mode: "exam",
+    } as Session),
   };
 }
 
@@ -923,6 +928,40 @@ describe("HubView recent results", () => {
     expect(badges[0]!.textContent).toBe("MC: 0 / 14 (0%)");
     expect(badges[0]!.classList.contains("mse-badge-warn")).toBe(true);
     expect(badges[1]!.classList.contains("mse-badge-ok")).toBe(true);
+  });
+
+  it("keeps a partial review distinct from a graded exam with a blank card", async () => {
+    const run = result("demo", 1, 1);
+    const scored = (answerText: string | null) => computeSessionScore(parseSession(`---
+exam: session
+format: 1
+session_id: demo
+quiz_id: demo
+quiz_title: Demo
+mode: exam
+status: submitted
+started_at: 2026-12-16T12:00:00
+submitted_at: 2026-12-16T12:01:00
+---
+
+## demo#001
+- type: mc
+- question_id: q1
+- result: correct
+
+## demo#002
+- type: card
+- question_id: q2
+
+### Answer
+> ${answerText ?? "_(no answer)_"}
+`));
+    const { root } = await renderHub({ ...base, results: [
+      { ...run, review: {}, score: scored(null) },
+      { ...result("partial", 1, 1), review: {}, score: scored("text") },
+    ] });
+    const badges = cards(root).map(c => c.querySelector(".mse-badge")?.textContent);
+    expect(badges).toEqual(["Reviewed · 1 / 2 pts (50%)", "1 / 1 graded pts · Awaiting AI review (1)"]);
   });
 
   it("archives, restores and deletes results via the plugin", async () => {

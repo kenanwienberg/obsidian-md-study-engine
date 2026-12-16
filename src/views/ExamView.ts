@@ -20,6 +20,8 @@ import {
   answerKeyForQuestion,
   applyAnswerKey,
   computeSessionScore,
+  formatSessionScore,
+  gradingKind,
   deterministicShuffleOrder,
   extractMcPromptAndOptions,
   formatErrorToString,
@@ -1232,34 +1234,17 @@ export class ExamView extends ItemView {
 
     const review = this.review;
     const score = computeSessionScore(session, review);
-    const mcAnswers = session.answers.filter((a) => a.type === "mc");
-    const freeAnswers = session.answers.filter((a) => a.type === "free");
-    const cardAnswers = session.answers.filter((a) => a.type === "card");
-    const needsAgentGrading = freeAnswers.length > 0 || cardAnswers.length > 0;
+    const mcAnswers = session.answers.filter((a) => gradingKind(a, session.mode) === "mc");
+    const needsAgentGrading = score.pendingAnswerIds.length > 0;
 
     // Header & status badge
     const header = container.createDiv({ cls: "mse-summary-header" });
     header.createEl("h1", { cls: "mse-summary-title", text: session.quizTitle });
 
-    if (review) {
-      const pctStr = score.percent !== null ? ` (${score.percent}%)` : "";
-      const badgeCls = summaryScoreBadgeClass(score.percent);
-      const label = score.isFullyGraded
-        ? `Reviewed: ${formatNumber(score.earnedPoints)} / ${formatNumber(score.maxPoints)} pts${pctStr}`
-        : `Partially reviewed: ${formatNumber(score.earnedPoints)} / ${formatNumber(score.gradedMaxPoints)} graded pts`;
-      header.createSpan({ cls: badgeCls, text: label });
-    } else if (!needsAgentGrading && mcAnswers.length > 0) {
-      const pct = Math.round((score.mcCorrect / score.mcTotal) * 100);
-      header.createSpan({
-        cls: summaryScoreBadgeClass(pct),
-        text: `MC Score: ${score.mcCorrect} / ${score.mcTotal} (${pct}%)`,
-      });
-    } else {
-      header.createSpan({
-        cls: "mse-badge mse-badge-warn mse-badge-lg",
-        text: "Submitted — ready for AI grading",
-      });
-    }
+    header.createSpan({
+      cls: score.isFullyGraded ? summaryScoreBadgeClass(score.percent) : "mse-badge mse-badge-warn mse-badge-lg",
+      text: formatSessionScore(score, !!review, "MC Score"),
+    });
 
     // Properties panel
     const props = container.createDiv({ cls: "mse-props-panel" });
@@ -1313,21 +1298,15 @@ export class ExamView extends ItemView {
       });
     }
 
-    if (needsAgentGrading && !review) {
-      const parts: string[] = [];
-      if (freeAnswers.length > 0) {
-        parts.push(`${freeAnswers.length} free-text`);
-      }
-      if (cardAnswers.length > 0) {
-        parts.push(`${cardAnswers.length} flashcard${cardAnswers.length === 1 ? "" : "s"}`);
-      }
-      addPropRow("Awaiting AI grading", (el) => {
-        el.createSpan({ text: parts.join(" · ") });
+    if (score.unresolvedMcIds.length) {
+      addPropRow("Unresolved MC", (el) => {
+        el.createSpan({ text: "Check the source quiz. These questions have no recorded result." });
       });
-    } else if (review && score.openTotalCount > 0) {
+    }
+    if (score.openTotalCount > 0) {
       addPropRow("Open answers", (el) => {
         el.createSpan({
-          text: `${score.openGradedCount} / ${score.openTotalCount} graded by ${review.reviewedBy ?? "AI Agent"}`,
+          text: `${score.openGradedCount} / ${score.openTotalCount} graded by ${review?.reviewedBy ?? "AI Agent"}`,
         });
       });
     }
@@ -1367,7 +1346,7 @@ export class ExamView extends ItemView {
       handoff.createEl("p", {
         text: needsAgentGrading
           ? "Copy the ready-to-paste grading prompt below and send it to Claude Code, Cowork, Antigravity, Codex, or Cursor. This view updates automatically as soon as your agent writes the review file."
-          : "All multiple-choice questions are auto-graded. You can still send this session to your AI agent for mistake analysis or targeted follow-up drills.",
+          : "No answers need agent grading. You can still request feedback on this session.",
       });
 
       const handoffBtns = handoff.createDiv({ cls: "mse-btn-row" });
@@ -1510,8 +1489,9 @@ export class ExamView extends ItemView {
         text: answer.type === "mc" ? "MC" : answer.type === "free" ? "Free-text" : "Flashcard",
       });
 
+      const kind = gradingKind(answer, session.mode);
       if (answer.type === "mc") {
-        if (answer.result === null) {
+        if (kind === "unresolved") {
           left.createSpan({
             cls: "mse-badge mse-badge-warn",
             text: `Not auto-graded (max ${formatNumber(answer.maxPoints)} pts)`,
@@ -1531,6 +1511,11 @@ export class ExamView extends ItemView {
         if (answer.guessed) {
           left.createSpan({ cls: "mse-badge mse-badge-warn", text: "Guessed" });
         }
+      } else if (kind === "skipped" || kind === "blank") {
+        left.createSpan({
+          cls: "mse-badge mse-badge-warn",
+          text: kind === "skipped" ? "Skipped" : `Unanswered (0 / ${formatNumber(answer.maxPoints)} pts)`,
+        });
       } else if (reviewEntry && reviewEntry.points !== null) {
         const ptsCls =
           reviewEntry.points >= answer.maxPoints
@@ -1564,7 +1549,9 @@ export class ExamView extends ItemView {
           const isSelected = answer.selected.includes(opt.letter);
 
           const row = diffWrap.createDiv({ cls: "mse-mc-option mse-mc-option-static" });
-          if (isSelected && isCorrect) {
+          if (kind === "unresolved") {
+            if (isSelected) row.createSpan({ cls: "mse-badge", text: "Your choice" });
+          } else if (isSelected && isCorrect) {
             row.addClass("is-correct");
           } else if (isSelected && !isCorrect) {
             row.addClass("is-incorrect");
@@ -1576,6 +1563,7 @@ export class ExamView extends ItemView {
           const textWrap = row.createDiv({ cls: "mse-mc-option-text" });
           await MarkdownRenderer.render(this.app, opt.text, textWrap, sourcePath, renderComp);
 
+          if (kind === "unresolved") continue;
           if (isSelected && isCorrect) {
             row.createSpan({ cls: "mse-badge mse-badge-ok", text: "Your choice · Correct" });
           } else if (isSelected && !isCorrect) {

@@ -221,3 +221,56 @@ Treffend erklärt.
     expect(review.newErrorTypes[0]!.slug).toBe("neuer-typ");
   });
 });
+
+describe("shared grading policy", () => {
+  function sample() {
+    const session = parseSession(readFileSync(resolve(EXAMPLES, "session_valid.md"), "utf8"));
+    const [mc, card] = session.answers;
+    Object.assign(mc!, { selected: ["D"], result: "correct" });
+    Object.assign(card!, { type: "card", maxPoints: 1, answerText: "  " });
+    return session;
+  }
+
+  it("counts a blank exam card as zero and excludes it from practice", () => {
+    const session = sample();
+    expect(computeSessionScore(session)).toMatchObject({
+      earnedPoints: 1, maxPoints: 2, percent: 50, openTotalCount: 0,
+      isFullyGraded: true, blankExamCards: 1, pendingAnswerIds: [],
+    });
+    session.mode = "practice";
+    expect(computeSessionScore(session)).toMatchObject({
+      earnedPoints: 1, maxPoints: 1, percent: 100, skippedCards: 1, isFullyGraded: true,
+    });
+    session.answers.shift();
+    expect(computeSessionScore(session)).toMatchObject({
+      earnedPoints: 0, maxPoints: 0, percent: null, isFullyGraded: true,
+    });
+  });
+
+  it("requires a review for answered cards and blank free responses", () => {
+    const session = sample();
+    const card = session.answers[1]!;
+    card.answerText = "An answer";
+    const pending = { pendingAnswerIds: [card.answerId], isFullyGraded: false, percent: null, gradedMaxPoints: 1 };
+    expect(computeSessionScore(session)).toMatchObject(pending);
+    card.type = "free";
+    card.answerText = null;
+    expect(computeSessionScore(session)).toMatchObject(pending);
+  });
+
+  it("never credits a blank card even when a review supplies points", () => {
+    const session = sample();
+    const review = parseReview(readFileSync(resolve(EXAMPLES, "review_valid.md"), "utf8"), null, session);
+    expect(review.notices[0]?.kind).toBe("invalid_points");
+    expect(computeSessionScore(session, review).percent).toBe(50);
+  });
+
+  it("separates missing auto-grades from work for the agent", () => {
+    const session = sample();
+    session.answers[0]!.result = null;
+    expect(computeSessionScore(session)).toMatchObject({
+      unresolvedMcIds: [session.answers[0]!.answerId], pendingAnswerIds: [],
+      mcTotal: 0, isFullyGraded: false, percent: null, gradedMaxPoints: 1,
+    });
+  });
+});

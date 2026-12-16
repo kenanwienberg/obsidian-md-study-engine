@@ -1,5 +1,4 @@
 import { createFormatError, type FormatError } from "./common";
-import { isAnswered } from "./coverage";
 import type { Quiz, Review, Session } from "./models";
 import { computeSessionScore } from "./review";
 
@@ -45,20 +44,24 @@ export function checkReview(
     issues.push(diagnostic(createFormatError(message, review.path, id ? review.entries[id]?.line ?? null : null, id)));
   }
   if (session.status !== "submitted") fail("Review requires a submitted session.");
+  const score = computeSessionScore(session, review);
+  for (const id of score.pendingAnswerIds) fail("Missing valid grade.", id);
+  for (const id of score.unresolvedMcIds) {
+    issues.push(diagnostic(createFormatError("MC result unavailable. Check the source quiz.",
+      session.path, null, id), "warning"));
+  }
   const tags = new Set(session.answers.flatMap(a => a.tags));
   for (const a of session.answers) {
     const entry = review.entries[a.answerId];
-    if (!entry && (a.type === "free" || (a.type === "card" && isAnswered(a)))) {
-      fail("Missing valid grade.", a.answerId);
-    }
     if (!entry) continue;
     if (!entry.feedbackMd.trim()) fail("Missing ### Feedback.", a.answerId);
     for (const slug of entry.errorTypes) {
       if (catalog && !catalog.has(slug)) fail(`Unknown error type '${slug}'.`, a.answerId);
     }
   }
-  const score = computeSessionScore(session, review);
-  if (review.overallPointsText !== null) {
+  if (review.overallPointsText !== null && score.unresolvedMcIds.length) {
+    fail("Omit Overall points while an MC result is unresolved.");
+  } else if (review.overallPointsText !== null) {
     const m = /^(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)$/.exec(review.overallPointsText.trim());
     if (!m || [score.earnedPoints, score.maxPoints].some((v,i) =>
       Math.abs(Number(m[i+1]!.replace(",", ".")) - v) > 1e-8)) {

@@ -5,6 +5,7 @@ import {
   type Review,
   type Session,
   computeSessionScore,
+  formatSessionScore,
   formatNumber,
   isAnswered,
   normalizeSessionStatus,
@@ -652,16 +653,11 @@ function renderRawSessionBanner(
       void plugin.openSessionFileInExamView(file);
     });
   } else {
-    if (review) {
-      const score = computeSessionScore(session, review);
-      const pctStr = score.percent !== null ? ` (${score.percent}%)` : "";
-      left.createSpan({
-        cls: "mse-badge mse-badge-ok",
-        text: `Reviewed · ${formatNumber(score.earnedPoints)} / ${formatNumber(score.maxPoints)} pts${pctStr}`,
-      });
-    } else {
-      left.createSpan({ cls: "mse-badge mse-badge-ok", text: "Submitted session" });
-    }
+    const score = computeSessionScore(session, review);
+    left.createSpan({
+      cls: score.isFullyGraded ? "mse-badge mse-badge-ok" : "mse-badge mse-badge-warn",
+      text: formatSessionScore(score, !!review),
+    });
     left.createSpan({ cls: "mse-note-banner-title", text: session.quizTitle });
 
     const actions = banner.createDiv({ cls: "mse-btn-row" });

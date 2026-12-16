@@ -9,7 +9,7 @@ export type AnkiSourceQuiz = Pick<Quiz, "quizId" | "title" | "tags" | "path" | "
 export function weakQuestionIdsOfSession(session: Session, review: Review | null): string[] {
   const ids: string[] = [];
   for (const answer of session.answers) {
-    if (classifyAttempt(answer, review) === "weak" && !ids.includes(answer.questionId)) {
+    if (classifyAttempt(answer, review, session.mode) === "weak" && !ids.includes(answer.questionId)) {
       ids.push(answer.questionId);
     }
   }

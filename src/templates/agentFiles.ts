@@ -301,6 +301,7 @@ export function buildGradingPrompt(
   return [
     `Read \`${sessionFilePath}\` and \`${paths.formatFile}\` (plus any prior reviews or mistake-log notes for this subject to spot recurring weaknesses).`,
     "Grade every `type: free` response and every answered `type: card` response strictly against its `### Reference Solution` and `### Grading Rubric` (exam standard: deduct points if key justifications, mechanisms, or references are missing; MC answers are already auto-graded, though you may add brief explanations and recurring mistake patterns for wrong MC answers).",
+    "Blank cards need no grading. Count them as zero in exam mode and exclude them from the maximum in practice mode. If an MC result is missing, flag it for source review and omit Overall points.",
     "Under `## Recommendations`, provide 2–5 concrete next study steps with topic tags from this session in trailing backticks (e.g. `` `tls` `csrf` ``).",
     `Write the completed review in \`exam: review\` (\`format: 1\`) format to \`${reviewPath}\`.`,
     validationPrompt(paths.formatFile, reviewPath),
@@ -496,6 +497,7 @@ Sessions are generated and updated exclusively by the Obsidian plugin (**never e
 ### Rules
 - **Filename:** identical to the session file in \`sessions/\`.
 - **Frontmatter (required):** \`exam: review\`, \`format: 1\`, \`session_id\`, \`date\` (\`YYYY-MM-DD\`). Optional: \`reviewed_by: Claude\`.
+- Blank cards need no review entry. They score zero in exam mode and are excluded from the maximum in practice mode. Omit overall points if any MC result is missing.
 - **Sections:**
   - \`## Overall\` (optional): optional \`- points: x / y\` + brief overall assessment.
   - \`## <answer_id>\` (exact ID from the session file, e.g. \`2026-12-16_1803_web-sec-01#002\`):
@@ -519,6 +521,14 @@ This folder provides the shared format contract (\`FORMAT.md\`) and workflow rul
 Plain Markdown files are the single source of truth — no database, no lock-in.
 
 > **Important Context Boundary:** Shared files in this \`md-study-engine/\` folder (\`FORMAT.md\`, \`AGENTS.md\`, and any optional shared \`error-types.md\` / mistake-log note) are **tool instructions and exam-habit references only**, never course content. Do **not** treat quizzes, sessions, or reviews from other subjects or semesters as study material for the student's current course. In central mode (if all subjects share this folder), only consult quizzes, sessions, or reviews whose folder, \`quiz_id\`, or \`tags\` match the current subject.
+
+## Read-only agent queries
+
+Run the trusted CLI from the vault root with Node.js 18.3+ if available.
+Use \`node "<study-folder>/validate.cjs" pending-reviews --subject "<subject-folder>" --json\` to identify missing grades.
+Use \`node "<study-folder>/validate.cjs" profile --subject "<subject-folder>" --json\` for coverage, weak topics and review references.
+Use the exact vault-relative subject folder, not a display name. Mixed sessions show only the selected subject's answers.
+Keep entries for other subjects intact. Never fill in missing MC results or edit session notes.
 
 ## Validate agent output
 

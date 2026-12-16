@@ -17,6 +17,7 @@ import {
   formatCountdown,
   formatCoverage,
   formatNumber,
+  formatSessionScore,
   formatRelativeAge,
   GREEN_MIN_COVERAGE,
   groupBySubject,
@@ -804,7 +805,7 @@ export class HubView extends ItemView {
     archived: boolean,
   ): void {
     const card = list.createDiv({ cls: "mse-hub-card" });
-    if (item.review) {
+    if (item.review && item.score.isFullyGraded) {
       card.addClass("mse-hub-card-reviewed");
     }
 
@@ -817,21 +818,10 @@ export class HubView extends ItemView {
       .replace("T", " ");
     metaRow.createSpan({ cls: "mse-muted", text: stamp });
 
-    if (item.review) {
-      const pctStr = item.score.percent !== null ? ` (${item.score.percent}%)` : "";
-      metaRow.createSpan({
-        cls: scoreBadgeClass(item.score.percent),
-        text: `Reviewed · ${formatNumber(item.score.earnedPoints)} / ${formatNumber(item.score.maxPoints)} pts${pctStr}`,
-      });
-    } else if (item.score.openTotalCount === 0 && item.score.mcTotal > 0) {
-      const pct = Math.round((item.score.mcCorrect / item.score.mcTotal) * 100);
-      metaRow.createSpan({
-        cls: scoreBadgeClass(pct),
-        text: `MC: ${item.score.mcCorrect} / ${item.score.mcTotal} (${pct}%)`,
-      });
-    } else {
-      metaRow.createSpan({ cls: "mse-badge mse-badge-warn", text: "Awaiting AI review" });
-    }
+    metaRow.createSpan({
+      cls: scoreBadgeClass(item.score.percent),
+      text: formatSessionScore(item.score, !!item.review),
+    });
 
     const actions = card.createDiv({ cls: "mse-btn-row" });
     const openBtn = actions.createEl("button", {

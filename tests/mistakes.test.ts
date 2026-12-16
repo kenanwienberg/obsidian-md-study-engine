@@ -80,6 +80,12 @@ describe("classifyAttempt", () => {
     expect(classifyAttempt(answer({ ...base, result: null }), null)).toBeNull();
   });
 
+  it("counts blank exam cards as weak but ignores skipped practice cards", () => {
+    const card = answer({ answerId: "s#1", questionId: "a", type: "card", answerText: " " });
+    expect(classifyAttempt(card, null, "exam")).toBe("weak");
+    expect(classifyAttempt(card, null, "practice")).toBeNull();
+  });
+
   it("uses review points for free and card answers", () => {
     const a = answer({ answerId: "s#2", questionId: "b", type: "free", maxPoints: 3 });
     expect(classifyAttempt(a, null)).toBeNull();
@@ -94,13 +100,13 @@ describe("collectWeakQuestionIds", () => {
     const older = session("s1", "2026-12-01T10:00:00", [
       answer({ answerId: "s1#1", questionId: "a", type: "mc", result: "incorrect" }),
       answer({ answerId: "s1#2", questionId: "b", type: "mc", result: "correct" }),
-      answer({ answerId: "s1#3", questionId: "c", type: "card" }),
+      answer({ answerId: "s1#3", questionId: "c", type: "card", answerText: "Response" }),
     ]);
     const newer = session("s2", "2026-12-10T10:00:00", [
       answer({ answerId: "s2#1", questionId: "a", type: "mc", result: "correct" }),
       answer({ answerId: "s2#2", questionId: "b", type: "mc", result: "incorrect" }),
       // Ungraded open answer does not override the older graded one
-      answer({ answerId: "s2#3", questionId: "c", type: "card" }),
+      answer({ answerId: "s2#3", questionId: "c", type: "card", answerText: "Response" }),
     ]);
     const weak = collectWeakQuestionIds([
       { session: newer, review: null },
@@ -125,7 +131,7 @@ describe("collectLatestOutcomes", () => {
     answer({ answerId: "s1#1", questionId: "a", type: "mc", result: "incorrect" }),
     answer({ answerId: "s1#2", questionId: "b", type: "mc", result: "correct" }),
     answer({ answerId: "s1#3", questionId: "c", type: "free", maxPoints: 2 }),
-    answer({ answerId: "s1#4", questionId: "d", type: "card" }),
+    answer({ answerId: "s1#4", questionId: "d", type: "card", answerText: "Response" }),
   ]);
   const newer = session("s2", "2026-12-10T10:00:00", [
     answer({ answerId: "s2#1", questionId: "a", type: "mc", result: "correct" }),

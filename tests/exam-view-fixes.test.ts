@@ -531,3 +531,30 @@ describe("ExamView unsaved answers on close", () => {
     await view.discardWithoutSaving();
   });
 });
+
+describe("summary grading states", () => {
+  it.each([
+    ["exam", "1 / 2 pts (50%)", "Unanswered (0 / 1 pts)"],
+    ["practice", "1 / 1 pts (100%) · 1 skipped", "Skipped"],
+  ] as const)("shows blank cards in %s without requesting agent points", async (mode, label, detail) => {
+    const session = makeMcSession(1, 2, "submitted");
+    session.mode = mode;
+    Object.assign(session.answers[1]!, { type: "card", answerText: null, result: null });
+    const { view } = createExamViewHarness(session);
+    await view.loadSessionByPath("sessions/mc-only.md");
+    expect(view.contentEl.querySelector(".mse-summary-header")?.textContent).toContain(label);
+    expect(view.contentEl.textContent).toContain(detail);
+    expect(view.contentEl.textContent).not.toContain("Awaiting review");
+    expect(view.contentEl.textContent).not.toContain("Grade with your AI agent");
+  });
+
+  it("does not label the selected option wrong without a key", async () => {
+    const session = makeMcSession(1, 1, "submitted");
+    Object.assign(session.answers[0]!, { correct: [], result: null });
+    const { view } = createExamViewHarness(session);
+    await view.loadSessionByPath("sessions/mc-only.md");
+    expect(view.contentEl.textContent).toContain("Unresolved MC (1)");
+    expect(view.contentEl.textContent).not.toContain("Your choice · Wrong");
+    expect(view.contentEl.querySelector(".mse-summary-header")?.textContent).not.toContain("%");
+  });
+});

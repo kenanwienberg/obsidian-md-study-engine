@@ -166,3 +166,112 @@ describe("validator updates on plugin load", () => {
     expect((await vault.service.getAgentFilesStatus()).validator).toBe("different");
   });
 });
+
+describe("read-only agent queries", () => {
+  it("uses the same practice denominator as strict validation and excludes running sessions", () => {
+    const practice = fixture("session")
+      .replace("mode: exam", "mode: practice").replace("- type: free", "- type: card")
+      .replace(/### Answer[^]*?(?=### Reference)/, "### Answer\n> _(no answer)_\n\n");
+    save(session, practice);
+    save(review, fixture("review").replace("2 / 5", "0 / 1").replace(/## [^\n]+#002[^]*?(?=## Recommendations)/, ""));
+    save("sessions/running.md", fixture("session").replaceAll(id, "running").replace("status: submitted", "status: in_progress"));
+    run(0, "--strict", review);
+    expect(run(0, "pending-reviews")).toMatchObject({ version: 1, pending: [] });
+    expect(readFileSync(join(root, session), "utf8")).toBe(practice);
+  });
+
+  it("distinguishes unresolved MC results, invalid entries and missing points", () => {
+    save(session, fixture("session").replace("- result: incorrect", "").replace("- correct: D", ""));
+    save(review, fixture("review").replace("points: 2\n", "points: 9\n"));
+    expect(run(0, "pending-reviews")).toMatchObject({
+      pending: [{
+        sessionPath: session, reviewPath: review, pendingAnswerIds: [id + "#002"],
+        unresolvedMcIds: [id + "#001"], invalidEntries: [{ code: "invalid_points", answerId: id + "#002" }],
+      }],
+    });
+    expect(run(1, "--strict", review).issues.some(i => i.message.includes("Omit Overall"))).toBe(true);
+  });
+
+  it("reports broken reviews without leaking parser input and handles legacy folders", () => {
+    save(review, "---\nexam: review\nformat: [private-example\n---\n");
+    mkdirSync(join(root, "sitzungen"));
+    mkdirSync(join(root, "bewertungen"));
+    save("sitzungen/old.md", fixture("session").replaceAll(id, "old").replace("exam: session", "lernapp: sitzung"));
+    const result = run(1, "pending-reviews");
+    expect(JSON.stringify(result)).not.toContain("private-example");
+    expect(result).toMatchObject({
+      ok: false,
+      pending: [
+        { sessionPath: session, pendingAnswerIds: [id + "#002"] },
+        { sessionPath: "sitzungen/old.md", reviewPath: "reviews/old.md", pendingAnswerIds: ["old#002"] },
+      ],
+    });
+  });
+
+  it("scopes central mixed runs by question ID across same-named folders", () => {
+    const a = "Fall 2026/Seminar";
+    const b = "Spring 2026/Seminar";
+    for (const dir of [a, b]) mkdirSync(join(root, dir, "quizzes"), { recursive: true });
+    const [header, mc, free] = fixture("quiz").split(/\n(?=## web-sec-01-)/);
+    save(a + "/quizzes/set.md", header + "\n" + mc);
+    save(b + "/quizzes/set.md", header!.replace("quiz_id: web-sec-01", "quiz_id: other") + "\n" + free);
+    save(session, fixture("session").replace("quiz_id: web-sec-01", "quiz_id: custom"));
+    save(review, fixture("review").replace("points: 2\n", "points: 8\n"));
+    expect(run(0, "pending-reviews", "--subject", a)).toMatchObject({ pending: [] });
+    expect(run(0, "pending-reviews", "--subject", b)).toMatchObject({
+      pending: [{ pendingAnswerIds: [id + "#002"], reviewPath: review }],
+    });
+    const data = run(0, "profile", "--subject", a);
+    expect(data).toMatchObject({
+      profiles: [{ subject: a, total: 1, practiced: 1, gradedQuestions: 1, weak: 1,
+        weakQuestionIds: ["web-sec-01-001"], errorTypes: { "wrong-reference": 1 } }],
+    });
+    expect(JSON.stringify(data)).not.toContain("web-sec-01-002");
+    expect(JSON.stringify(data)).not.toContain("csrf");
+    expect(run(0, "profile")).toMatchObject({ profiles: [{ subject: a }, { subject: b }] });
+    run(2, "profile", "--subject", "../");
+    run(2, "profile", "--subject", "Seminar");
+  });
+
+  it("counts attempts separately from distinct questions and retains MC-only feedback", () => {
+    save("set.md", fixture("quiz"));
+    const mcOnly = fixture("session").split("## " + id + "#002")[0]!.replaceAll(id, "another");
+    save("sessions/another.md", mcOnly);
+    save("reviews/another.md", fixture("review").replace(/## [^\n]+#002[^]*?(?=## Recommendations)/, "")
+      .replaceAll(id, "another"));
+    save("anki-stats.md", "---\nkind: anki-stats\ngenerated_by: mockdown-exams\ncards_strong: 2\n---\n");
+    const result = run(0, "profile", "--subject", ".");
+    expect(result).toMatchObject({
+      version: 1,
+      profiles: [{
+        subject: ".", sessions: 2, total: 3, practiced: 2, gradedQuestions: 2, attempts: 3,
+        gradedAttempts: 3, repeatedWeak: { "web-sec-01-001": 2 },
+        errorTypes: { "wrong-reference": 2 }, readiness: { score: 65 },
+      }],
+    });
+    const serialized = JSON.stringify(result);
+    expect(serialized).toContain("reviews/another.md");
+    for (const secret of [root, "unpredictable", "HttpOnly", "Core security intuition", "Write out"]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(run(0, "profile", "--vault", root)).toEqual(result);
+  });
+
+  it("lists a missing review in an existing legacy folder, including in plain text", () => {
+    mkdirSync(join(root, "History/sitzungen"), { recursive: true });
+    mkdirSync(join(root, "History/bewertungen"));
+    save("History/sitzungen/demo.md", fixture("session").replaceAll(id, "demo"));
+    const output = spawnSync(process.execPath, ["validate.cjs", "pending-reviews"], { cwd: root, encoding: "utf8" });
+    expect(output.status).toBe(0);
+    expect(output.stdout).toContain("History/sitzungen/demo.md → History/bewertungen/demo.md");
+    expect(output.stdout).toContain("Missing grades: demo#002");
+  });
+
+  it("does not attribute ambiguous answers", () => {
+    save("one.md", fixture("quiz"));
+    save("two.md", fixture("quiz"));
+    const result = run(1, "profile");
+    expect(result).toMatchObject({ unassignedAnswers: 2 });
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "duplicate_question_id" }));
+  });
+});
