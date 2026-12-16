@@ -46,6 +46,8 @@ function entry(quiz: Quiz) {
 const NET = "Fall 2026/Networks";
 const ALGO = "Fall 2026/Algorithms";
 
+const started: Quiz[] = [];
+
 function openModal(
   weakQuestionIds: ReadonlySet<string> = new Set(),
   practicedQuestionIds: ReadonlySet<string> = new Set(),
@@ -54,6 +56,9 @@ function openModal(
 ) {
   const plugin = {
     vaultService: { getCustomExamSessionsDir: () => "sessions" },
+    startCustomExam: async (quiz: Quiz) => {
+      started.push(quiz);
+    },
   };
   const entries = [
     entry(makeQuiz("net-1", `${NET}/quizzes/net-1.md`, "Networks Lecture 1", [2, 3])),
@@ -286,5 +291,60 @@ describe("CustomExamModal material covered", () => {
     click(toggle!);
     expect(badge()).toContain("1 matching question ");
     expect(root.textContent).toContain("0 questions to repeat, 1 not practiced yet");
+  });
+});
+
+describe("CustomExamModal full-length mock exam", () => {
+  beforeEach(() => {
+    started.length = 0;
+  });
+
+  const fullLength = {
+    minutes: 10,
+    subjectName: "Networks",
+    partByQuizId: new Map([
+      ["net-1", "Basics"],
+      ["net-2", "Routing"],
+    ]),
+    parts: [
+      { name: "Basics", weight: 1 },
+      { name: "Routing", weight: 1 },
+    ],
+  };
+
+  it("presets the real length, explains the split and titles the exam", async () => {
+    const { root, startBtn } = openModal(new Set(), new Set(), { subjectKey: `folder:${NET}`, fullLength });
+    expect(root.querySelector(".mse-mixer-full-length")?.textContent).toBe(
+      "Full-length mock exam for Networks: 10 min = 10 pts (1 pt = 1 min). Split by part: Basics 50 % · Routing 50 %.",
+    );
+    expect(root.querySelector<HTMLInputElement>("#mse-mixer-mode")?.value).toBe("points");
+    startBtn()!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started).toHaveLength(1);
+    expect(started[0]!.title).toBe("Mock exam Networks");
+    expect(started[0]!.timeMin).toBe(10);
+    const pts = (quizId: string) =>
+      started[0]!.questions.filter((q) => q.quizId === quizId).reduce((a, q) => a + q.points, 0);
+    expect(pts("net-1")).toBe(5);
+    expect(pts("net-2")).toBe(5);
+  });
+
+  it("falls back to a normal mixed exam when another subject is added", async () => {
+    const { subjectBoxes, startBtn } = openModal(new Set(), new Set(), { subjectKey: `folder:${NET}`, fullLength });
+    click(subjectBoxes().find((b) => !b.checked)!);
+    startBtn()!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started[0]!.title).not.toContain("Mock exam");
+  });
+
+  it("shortens the time limit when the sets have fewer points than the real exam", async () => {
+    const { startBtn } = openModal(new Set(), new Set(), {
+      subjectKey: `folder:${NET}`,
+      fullLength: { ...fullLength, minutes: 60 },
+    });
+    startBtn()!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started[0]!.timeMin).toBe(10);
+    expect(started[0]!.title).toBe("Mock exam Networks");
   });
 });

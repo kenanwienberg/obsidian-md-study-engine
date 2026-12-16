@@ -487,7 +487,9 @@ function quizTags(quiz: PartQuiz): Set<string> {
   return tags;
 }
 
-function resolveParts(input: PartCoverageInput): PartDefinition[] {
+function resolveParts(
+  input: Pick<PartCoverageInput, "moduleFolder" | "quizzes" | "examNoteParts" | "contentSubfolders">,
+): PartDefinition[] {
   const explicit = input.examNoteParts ?? [];
   if (explicit.length >= 2) return [...explicit];
 
@@ -541,6 +543,26 @@ function matchPart(
 }
 
 /**
+ * The module's course parts (see `computePartCoverage` for where they come from) and the part
+ * each set belongs to (index into `parts`, -1 when no part matches). Fewer than two parts →
+ * `parts: []`.
+ */
+export function assignQuizzesToParts(
+  input: Pick<PartCoverageInput, "moduleFolder" | "quizzes" | "examNoteParts" | "contentSubfolders">,
+): { parts: PartDefinition[]; partIndexByQuizId: Map<string, number> } {
+  const parts = resolveParts(input);
+  const partIndexByQuizId = new Map<string, number>();
+  if (parts.length < 2) return { parts: [], partIndexByQuizId };
+  for (const quiz of input.quizzes) {
+    partIndexByQuizId.set(
+      quiz.quizId,
+      matchPart(parts, quiz, relativeQuizPath(quiz, input.moduleFolder)),
+    );
+  }
+  return { parts, partIndexByQuizId };
+}
+
+/**
  * Coverage per course part of a module, so a part without any sets stands out. Parts come from
  * the exam note's `parts` (2+), else from 2+ subfolders of `quizzes/`, else from 2+ content
  * folders of the module. Each set goes to one part: by folder, then by tag, then by words of the
@@ -548,13 +570,12 @@ function matchPart(
  * prefix; ties go to the earlier part). Fewer than two parts → `[]`.
  */
 export function computePartCoverage(input: PartCoverageInput): PartCoverage[] {
-  const parts = resolveParts(input);
+  const { parts, partIndexByQuizId } = assignQuizzesToParts(input);
   if (parts.length < 2) return [];
 
   const buckets = parts.map(() => ({ sets: 0, ids: new Set<string>() }));
   for (const quiz of input.quizzes) {
-    const index = matchPart(parts, quiz, relativeQuizPath(quiz, input.moduleFolder));
-    const bucket = buckets[index];
+    const bucket = buckets[partIndexByQuizId.get(quiz.quizId) ?? -1];
     if (!bucket) continue;
     bucket.sets += 1;
     for (const q of quiz.questions) bucket.ids.add(q.questionId);

@@ -37,6 +37,18 @@ export interface CustomExamPreset {
   readonly onlyAnkiStruggling?: boolean;
   /** Topic tags to preselect, matched case-insensitively (a leading `#` is ignored). */
   readonly tags?: readonly string[];
+  /** A mock exam as long as the real one (from the subject's exam note). */
+  readonly fullLength?: FullLengthPreset;
+}
+
+/** Settings for a mock exam the length of the real exam (1 pt = 1 min). */
+export interface FullLengthPreset {
+  readonly minutes: number;
+  readonly subjectName: string;
+  /** Course part per set (quiz ID) of the subject; sets without a part are left out of the map. */
+  readonly partByQuizId?: ReadonlyMap<string, string>;
+  /** The subject's course parts in order, with their weight from the exam note (if any). */
+  readonly parts?: readonly { readonly name: string; readonly weight: number | null }[];
 }
 
 interface SubjectRowRefs {
@@ -73,6 +85,8 @@ export class CustomExamModal extends Modal {
   private autoTimeFromPoints = true;
   private manualTimeMin: number | null = null;
   private shuffleQuestions = true;
+  private readonly fullLength: FullLengthPreset | null;
+  private readonly fullLengthSubjectKey: string | null;
 
   private tagsWrapEl: HTMLElement | null = null;
   private matchBadgeEl: HTMLElement | null = null;
@@ -133,6 +147,15 @@ export class CustomExamModal extends Modal {
     this.onlyMistakes = preset.onlyMistakes ?? false;
     // The Anki toggle is hidden without struggling IDs, so an invisible filter is never applied.
     this.onlyAnkiStruggling = (preset.onlyAnkiStruggling ?? false) && ankiStrugglingIds.size > 0;
+    this.fullLength = preset.fullLength ?? null;
+    this.fullLengthSubjectKey = preset.subjectKey ?? null;
+    if (this.fullLength) {
+      this.targetMode = "points";
+      this.desiredPoints = this.fullLength.minutes;
+      this.autoTimeFromPoints = false;
+      this.manualTimeMin = this.fullLength.minutes;
+      this.balanceByFolder = true;
+    }
     if (preset.tags && preset.tags.length > 0) {
       // Weak-topic tags come normalized ("prokura"); select them in the sets' own spelling.
       const wanted = new Set(preset.tags.map(normalizeTag).filter(Boolean));
@@ -158,6 +181,13 @@ export class CustomExamModal extends Modal {
       const closeBtn = footer.createEl("button", { text: "Close" });
       closeBtn.addEventListener("click", () => this.close());
       return;
+    }
+
+    if (this.fullLength) {
+      contentEl.createEl("p", {
+        cls: "mse-mixer-full-length",
+        text: fullLengthSummary(this.fullLength),
+      });
     }
 
     contentEl.createEl("p", {
@@ -360,7 +390,10 @@ export class CustomExamModal extends Modal {
     const balanceCheck = balanceLabel.createEl("input", { attr: { type: "checkbox" } });
     balanceCheck.checked = this.balanceByFolder;
     balanceLabel.createSpan({
-      text: "Balance evenly across selected subjects (ideal for 2 × 60 pt combined exams)",
+      text:
+        (this.fullLength?.parts?.length ?? 0) >= 2
+          ? "Split by course part as in the exam note (other subjects: evenly by subject)"
+          : "Balance evenly across selected subjects (ideal for 2 × 60 pt combined exams)",
     });
     balanceCheck.addEventListener("change", () => {
       this.balanceByFolder = balanceCheck.checked;
@@ -665,6 +698,29 @@ export class CustomExamModal extends Modal {
     );
   }
 
+  /**
+   * For a full-length mock exam: balance by course part with the exam note's weights, as long
+   * as only sets of that subject are selected. `null`: the subject has no parts (title still
+   * applies); `undefined`: not a full-length exam, or other subjects were added.
+   */
+  private partBalancing(
+    selectedQuizIds: readonly string[],
+  ): { folderByQuizId: Map<string, string>; weights: Map<string, number> } | null | undefined {
+    const preset = this.fullLength;
+    if (!preset) return undefined;
+    const subjectQuizIds = new Set(
+      this.validEntries
+        .filter((v) => v.subjectKey === this.fullLengthSubjectKey)
+        .map((v) => v.quiz.quizId),
+    );
+    if (!selectedQuizIds.every((id) => subjectQuizIds.has(id))) return undefined;
+    const partByQuizId = preset.partByQuizId;
+    if (!partByQuizId || partByQuizId.size === 0) return null;
+    const folderByQuizId = new Map<string, string>();
+    for (const id of selectedQuizIds) folderByQuizId.set(id, partByQuizId.get(id) ?? "\u0000unassigned");
+    return { folderByQuizId, weights: partWeights(preset) };
+  }
+
   private async handleStartCustomExam(): Promise<void> {
     const selectedEntries = this.getSelectedQuizzes();
     if (selectedEntries.length === 0 || this.selectedTypes.size === 0) {
@@ -676,6 +732,7 @@ export class CustomExamModal extends Modal {
     for (const item of selectedEntries) {
       folderByQuizId.set(item.quiz.quizId, item.subjectKey);
     }
+    const byPart = this.partBalancing(selectedEntries.map((v) => v.quiz.quizId));
 
     const customQuiz = buildCustomExamQuiz(
       selectedEntries.map((v) => v.quiz),
@@ -689,7 +746,11 @@ export class CustomExamModal extends Modal {
         count: this.desiredCount,
         targetPoints: this.desiredPoints,
         balanceByFolder: this.balanceByFolder,
-        folderByQuizId,
+        folderByQuizId: byPart?.folderByQuizId ?? folderByQuizId,
+        ...(byPart ? { folderWeights: byPart.weights } : {}),
+        ...(this.fullLength && byPart !== undefined
+          ? { title: `Mock exam ${this.fullLength.subjectName}` }
+          : {}),
         autoTimeFromPoints: this.autoTimeFromPoints,
         timeMin: this.manualTimeMin,
         shuffleQuestions: this.shuffleQuestions,
@@ -700,12 +761,41 @@ export class CustomExamModal extends Modal {
       new Notice("No questions match the selected filters.");
       return;
     }
+    let quizToStart = customQuiz;
+    if (this.fullLength && byPart !== undefined && this.manualTimeMin === this.fullLength.minutes) {
+      // Too few questions for the real length: keep 1 pt = 1 min instead of hours of spare time.
+      const drawn = Math.ceil(customQuiz.questions.reduce((sum, q) => sum + q.points, 0));
+      if (drawn < this.fullLength.minutes) {
+        quizToStart = { ...customQuiz, timeMin: Math.max(1, drawn) };
+        new Notice(
+          `Only ${drawn} pts of questions available, so the time limit is ${drawn} min instead of ${this.fullLength.minutes}. Ask your agent for more sets to practice the full length.`,
+        );
+      }
+    }
 
     const sessionsDir = this.plugin.vaultService.getCustomExamSessionsDir(
       selectedEntries.map((v) => v.entry.file.path),
     );
 
     this.close();
-    await this.plugin.startCustomExam(customQuiz, sessionsDir);
+    await this.plugin.startCustomExam(quizToStart, sessionsDir);
   }
+}
+
+/** Weight per part name: the exam note's weights, parts without one get the average of the others. */
+function partWeights(preset: FullLengthPreset): Map<string, number> {
+  const parts = preset.parts ?? [];
+  const given = parts.map((p) => p.weight).filter((w): w is number => w !== null && w > 0);
+  const fallback = given.length > 0 ? given.reduce((a, b) => a + b, 0) / given.length : 1;
+  return new Map(parts.map((p) => [p.name, p.weight !== null && p.weight > 0 ? p.weight : fallback]));
+}
+
+/** "Full-length mock exam: 120 min = 120 pts · Part A 50 % · Part B 50 %". */
+export function fullLengthSummary(preset: FullLengthPreset): string {
+  const head = `Full-length mock exam for ${preset.subjectName}: ${preset.minutes} min = ${preset.minutes} pts (1 pt = 1 min).`;
+  const weights = partWeights(preset);
+  const sum = [...weights.values()].reduce((a, b) => a + b, 0);
+  if (weights.size < 2 || sum <= 0) return head;
+  const parts = [...weights].map(([name, w]) => `${name} ${Math.round((w / sum) * 100)} %`);
+  return `${head} Split by part: ${parts.join(" · ")}.`;
 }
