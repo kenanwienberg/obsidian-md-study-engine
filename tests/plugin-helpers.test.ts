@@ -216,6 +216,7 @@ describe("buildAnkiExportPrompt", () => {
     expect(prompt).toContain("#separator:tab");
     expect(prompt).toContain("#guid column:1");
     expect(prompt).toContain("#tags column:4");
+    expect(prompt).toContain("mse-id:<question_id>");
     expect(prompt).toContain("\\(…\\)");
     expect(prompt).toContain("md-study-engine/FORMAT.md");
   });
