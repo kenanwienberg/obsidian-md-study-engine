@@ -23,6 +23,8 @@ export const EXAM_URGENT_DAYS = 3;
 const MS_PER_DAY = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CLOCK_TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+/** "09:00–11:00", "9:00 - 11:00" (hyphen, en dash or "bis"). */
+const TIME_RANGE = /^(\d{1,2}:\d{2})\s*(?:-|–|—|bis)\s*(\d{1,2}:\d{2})(?:\s*(?:Uhr|h))?$/i;
 
 /** An `exam_date` found in a note of the subject folder. */
 export interface ExamDateCandidate {
@@ -77,11 +79,40 @@ export function parseExamDate(value: unknown): string | null {
   return formatYmd(year, month, day);
 }
 
-/** Optional `exam_time` ("9:00" or "09:00") as "HH:MM"; anything else is ignored. */
+/** Optional `exam_time` ("9:00", "09:00" or a range "09:00–11:00") as start "HH:MM"; anything else is ignored. */
 export function parseExamTime(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const match = CLOCK_TIME.exec(value.trim());
+  const range = TIME_RANGE.exec(value.trim());
+  const match = range ? CLOCK_TIME.exec(range[1]!) : CLOCK_TIME.exec(value.trim());
   return match ? `${pad2(Number(match[1]))}:${match[2]}` : null;
+}
+
+function minutesOfDay(clock: string): number | null {
+  const match = CLOCK_TIME.exec(clock.trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function positiveMinutes(value: unknown): number | null {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 && n <= 24 * 60 ? Math.round(n) : null;
+}
+
+/**
+ * Length of the real exam in minutes, from an exam note's frontmatter: `exam_minutes`, else
+ * `dauer_min` (German), else the span of an `exam_time` range such as "09:00–11:00".
+ * `null` when none is given.
+ */
+export function parseExamMinutes(fm: Record<string, unknown> | undefined | null): number | null {
+  if (!fm) return null;
+  const direct = positiveMinutes(fm["exam_minutes"]) ?? positiveMinutes(fm["dauer_min"]);
+  if (direct !== null) return direct;
+  const time = fm["exam_time"];
+  if (typeof time !== "string") return null;
+  const range = TIME_RANGE.exec(time.trim());
+  if (!range) return null;
+  const start = minutesOfDay(range[1]!);
+  const end = minutesOfDay(range[2]!);
+  return start !== null && end !== null && end > start ? end - start : null;
 }
 
 /** The local calendar day of `date` as "YYYY-MM-DD". */

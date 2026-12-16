@@ -3,6 +3,7 @@ import {
   type AnkiSnapshot,
   type AttemptOutcome,
   computeCoverage,
+  assignQuizzesToParts,
   computePartCoverage,
   computeReadiness,
   computeRecentActivity,
@@ -44,7 +45,9 @@ import {
   discoverExamDateSubjectFolders,
   readAnkiSnapshot,
   readExamNoteParts,
+  readExamMinutes,
 } from "../hub/subjectSignals";
+import type { CustomExamPreset, FullLengthPreset } from "./CustomExamModal";
 import type MdStudyEnginePlugin from "../main";
 import {
   buildAnkiExportPrompt,
@@ -117,6 +120,8 @@ interface DashboardModule extends DashboardSortKey {
   readonly weakTags: readonly WeakTopicTag[];
   /** Coverage per course part; empty for single-part modules. */
   readonly parts: readonly PartCoverage[];
+  /** Mock exam as long as the real one, when the exam note gives its length. */
+  readonly fullLength: FullLengthPreset | null;
 }
 
 export class HubView extends ItemView {
@@ -1149,15 +1154,34 @@ export class HubView extends ItemView {
       const readiness = computeReadiness(signal, anki, now);
       // `parts:` live on the exam note, even when a manual date overrides its exam_date.
       const examNotePath = examDate.notePath ?? pickExamDate(examCandidates, now)?.path ?? null;
-      const parts = computePartCoverage({
+      const partInput = {
         moduleFolder: group.folder,
         quizzes: validQuizzes,
-        practicedIds: this.practicedQuestionIds,
-        latestOutcomes: this.latestOutcomes,
         examNoteParts: examNotePath ? readExamNoteParts(this.app, examNotePath) : [],
         // The vault root has no module subfolders, only other subjects.
         contentSubfolders: group.folder ? collectSubjectContentSubfolders(this.app, group.folder) : [],
+      };
+      const parts = computePartCoverage({
+        ...partInput,
+        practicedIds: this.practicedQuestionIds,
+        latestOutcomes: this.latestOutcomes,
       });
+      const examMinutes = examNotePath ? readExamMinutes(this.app, examNotePath) : null;
+      let fullLength: FullLengthPreset | null = null;
+      if (examMinutes !== null) {
+        const assigned = assignQuizzesToParts(partInput);
+        const partByQuizId = new Map<string, string>();
+        for (const [quizId, index] of assigned.partIndexByQuizId) {
+          const part = assigned.parts[index];
+          if (part) partByQuizId.set(quizId, part.name);
+        }
+        fullLength = {
+          minutes: examMinutes,
+          subjectName: group.name,
+          partByQuizId,
+          parts: assigned.parts.map((p) => ({ name: p.name, weight: p.weight ?? null })),
+        };
+      }
       return {
         key: group.key,
         group,
@@ -1179,6 +1203,7 @@ export class HubView extends ItemView {
           3,
         ),
         parts,
+        fullLength,
       };
     });
     return modules.sort(compareDashboardModules);
@@ -1313,7 +1338,7 @@ export class HubView extends ItemView {
     const addAction = (
       text: string,
       title: string,
-      preset: { onlyUnpracticed?: boolean; onlyMistakes?: boolean },
+      preset: Omit<CustomExamPreset, "subjectKey">,
       opts: { tinted?: boolean; disabled?: boolean } = {},
     ): void => {
       const btn = actions.createEl("button", {
@@ -1328,6 +1353,14 @@ export class HubView extends ItemView {
     };
     if (module.validCount > 0) {
       addAction("Mixed exam", `Mixed exam across all sets of ${group.name}`, {}, { tinted: true });
+      if (module.fullLength) {
+        const { minutes } = module.fullLength;
+        addAction(
+          `Mock exam (${minutes} min)`,
+          `A mock exam as long as the real one: ${minutes} min, ${minutes} pts (1 pt = 1 min), split by course part as in the exam note`,
+          { fullLength: module.fullLength },
+        );
+      }
       if (signal.weak > 0) {
         addAction(
           `Repeat mistakes (${signal.weak})`,

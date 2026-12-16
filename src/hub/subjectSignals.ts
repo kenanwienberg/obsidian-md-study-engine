@@ -14,6 +14,7 @@ import {
   type PartDefinition,
   parseExamDate,
   parseExamTime,
+  parseExamMinutes,
   parsePartDefinitions,
 } from "../formats";
 
@@ -201,6 +202,12 @@ export function readAnkiSnapshot(
     if (snapshot) return snapshot;
   }
   return null;
+}
+
+/** Length of the real exam in minutes from an exam note (see `parseExamMinutes`). */
+export function readExamMinutes(app: SubjectSignalSource, notePath: string): number | null {
+  const fm: Record<string, unknown> | undefined = app.metadataCache.getCache(notePath)?.frontmatter;
+  return parseExamMinutes(fm);
 }
 
 /** `parts` from an exam note's frontmatter (see `parsePartDefinitions`); `[]` when absent. */

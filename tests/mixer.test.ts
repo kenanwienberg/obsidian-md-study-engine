@@ -254,3 +254,86 @@ describe("onlyAnkiStruggling", () => {
     ).toEqual(["a", "c"]);
   });
 });
+
+describe("weighted balancing (course parts)", () => {
+  function partQuiz(quizId: string, n: number, points = 1): Quiz {
+    return {
+      quizId,
+      title: quizId,
+      tags: [],
+      timeMin: null,
+      source: null,
+      formatVersion: 1,
+      path: `M/quizzes/${quizId}.md`,
+      questions: Array.from({ length: n }, (_, i) => ({
+        questionId: `${quizId}-${i}`,
+        quizId,
+        type: "free",
+        questionMd: "Q",
+        title: null,
+        tags: [],
+        points,
+        reference: null,
+        options: [],
+        solutionMd: "A",
+        rubricMd: null,
+        explanationMd: null,
+        shuffle: false,
+        line: null,
+      })),
+    };
+  }
+  const quizzes = [partQuiz("hgr", 30), partQuiz("air", 30), partQuiz("misc", 30)];
+  const folderByQuizId = new Map([
+    ["hgr", "Handelsrecht"],
+    ["air", "Arbeitsrecht"],
+    ["misc", "\u0000unassigned"],
+  ]);
+  const byPart = (quiz: Quiz | null) => {
+    const counts = new Map<string, number>();
+    for (const q of quiz?.questions ?? []) counts.set(q.quizId, (counts.get(q.quizId) ?? 0) + q.points);
+    return Object.fromEntries(counts);
+  };
+
+  it("splits target points by weight and leaves unweighted groups out", () => {
+    const quiz = buildCustomExamQuiz(quizzes, {
+      targetMode: "points",
+      targetPoints: 40,
+      count: 0,
+      balanceByFolder: true,
+      folderByQuizId,
+      folderWeights: new Map([["Handelsrecht", 3], ["Arbeitsrecht", 1]]),
+      timeMin: 40,
+    });
+    expect(byPart(quiz)).toEqual({ hgr: 30, air: 10 });
+    expect(quiz?.timeMin).toBe(40);
+  });
+
+  it("tops up from unweighted groups when a part runs short", () => {
+    const quiz = buildCustomExamQuiz([partQuiz("hgr", 5), partQuiz("air", 30), partQuiz("misc", 30)], {
+      targetMode: "points",
+      targetPoints: 20,
+      count: 0,
+      balanceByFolder: true,
+      folderByQuizId,
+      folderWeights: new Map([["Handelsrecht", 1], ["Arbeitsrecht", 1]]),
+      timeMin: 20,
+    });
+    const parts = byPart(quiz);
+    expect(parts["hgr"]).toBe(5);
+    expect(parts["air"]).toBeGreaterThanOrEqual(10);
+    expect((parts["air"] ?? 0) + (parts["misc"] ?? 0) + 5).toBe(20);
+  });
+
+  it("splits question counts by weight", () => {
+    const quiz = buildCustomExamQuiz(quizzes, {
+      targetMode: "count",
+      count: 10,
+      balanceByFolder: true,
+      folderByQuizId,
+      folderWeights: new Map([["Handelsrecht", 60], ["Arbeitsrecht", 40]]),
+      timeMin: null,
+    });
+    expect(byPart(quiz)).toEqual({ hgr: 6, air: 4 });
+  });
+});

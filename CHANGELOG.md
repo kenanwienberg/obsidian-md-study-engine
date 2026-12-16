@@ -5,6 +5,8 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 ## [Unreleased]
 
 ### Added
+- Full-length mock exam per subject: **Mock exam (N min)** on the subject card reads the exam length from the exam note (`exam_minutes`, `dauer_min` or an `exam_time` range) and draws that many points with the real time limit, split by course part weights.
+- `exam_time` accepts a range such as `09:00–11:00` (the start is shown in the tooltip).
 - Standalone validator `validate.cjs` in the shared study folder: agents check quizzes and reviews with `--strict --json` and query `pending-reviews` and `profile` read-only. Added only by "Initialize agent files"; unmodified plugin copies update automatically on load.
 - Study Hub shows the validator status and copies its path on click.
 - Answers with LaTeX (`$…$`, `$$…$$`) show a live rendered preview below the answer field, so proofs and calculations can be checked while typing.

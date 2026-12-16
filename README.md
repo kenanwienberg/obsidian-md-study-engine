@@ -30,6 +30,7 @@ Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Cod
 - **Focus banner:** one recommended next step across all subjects (for example **Repeat mistakes (4)** for the subject with the nearest exam that isn't green yet), plus your sessions and questions of the last 7 days and how fresh your Anki stats are.
 - **Weak topics and course parts:** each subject card lists its weakest tags (from exam mistakes and Anki struggles; click one to practice just that topic) and, for multi-part courses, coverage per part so a part without any sets stands out.
 - **Exam mixer:** draw a mixed exam across subjects, sets, tags and question types, without creating extra quiz files.
+- **Full-length mock exam:** one click draws an exam as long as the real one, split by course part as in your exam note.
 - **Repeat mistakes:** draws only questions whose latest attempt was wrong, partial or guessed.
 - **Material covered:** every set shows `5/7 practiced`; the mixer can draw only what you have not practiced yet.
 - **Subjects and archive:** sets are grouped by subject folder; archive last semester's subjects to hide them.
@@ -226,9 +227,12 @@ Each subject card in the Study Hub shows a countdown to its exam. The date comes
 ```yaml
 ---
 exam_date: 2027-06-17   # YYYY-MM-DD
-exam_time: "09:00"      # optional, shown in the tooltip
+exam_time: "09:00"      # optional, shown in the tooltip ("09:00–11:00" also works)
+exam_minutes: 120       # optional, length of the real exam
 ---
 ```
+
+**Full-length mock exam.** When the exam note gives the length (`exam_minutes`, the German `dauer_min`, or an `exam_time` range such as `"09:00–11:00"`), the subject card shows **Mock exam (120 min)**. It opens the mixer with that many points (1 pt = 1 min) and the real time limit, split by course part using the `weight` of each part (equal shares without weights). If the sets hold fewer points than the real exam, the time limit shrinks to match.
 
 Notes directly in the subject folder take priority over nested ones; with several dates, the earliest upcoming one is used. Clearing a manual date falls back to the note.
 

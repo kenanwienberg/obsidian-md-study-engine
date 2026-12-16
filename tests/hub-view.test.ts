@@ -1025,3 +1025,62 @@ submitted_at: 2026-12-16T12:01:00
     expect(root.querySelector(".mse-hub-pending-grading")).toBeNull();
   });
 });
+
+describe("HubView full-length mock exam", () => {
+  const base = { hasFormatMd: true, hasAgentsMd: true, quizCount: 0 };
+  const entries = [
+    setEntry("Wirtschaftsrecht/quizzes/hgr.md", "Handelsrecht Grundlagen", ["h1"]),
+    setEntry("Wirtschaftsrecht/quizzes/air.md", "Arbeitsrecht Kündigung", ["a1"]),
+  ];
+  const mockBtn = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>(".mse-dash-actions button")).find((b) =>
+      b.textContent?.startsWith("Mock exam"),
+    );
+
+  it("offers a mock exam with the length and parts from the exam note", async () => {
+    mixerCalls.length = 0;
+    const { root } = await renderHub({
+      ...base,
+      entries,
+      frontmatter: {
+        "Wirtschaftsrecht/Klausur Wirtschaftsrecht.md": {
+          exam_date: isoInDays(30),
+          dauer_min: 120,
+          parts: [
+            { name: "Handels und Gesellschaftsrecht", weight: 60 },
+            { name: "Arbeits und Insolvenzrecht", weight: 60 },
+          ],
+        },
+      },
+    });
+    const btn = mockBtn(root)!;
+    expect(btn.textContent).toBe("Mock exam (120 min)");
+    btn.click();
+    const preset = mixerCalls[0] as { subjectKey: string; fullLength: Record<string, unknown> };
+    expect(preset.subjectKey).toBe("folder:Wirtschaftsrecht");
+    expect(preset.fullLength["minutes"]).toBe(120);
+    expect(preset.fullLength["parts"]).toEqual([
+      { name: "Handels und Gesellschaftsrecht", weight: 60 },
+      { name: "Arbeits und Insolvenzrecht", weight: 60 },
+    ]);
+    expect(Object.fromEntries(preset.fullLength["partByQuizId"] as Map<string, string>)).toEqual({
+      "Wirtschaftsrecht/quizzes/hgr.md": "Handels und Gesellschaftsrecht",
+      "Wirtschaftsrecht/quizzes/air.md": "Arbeits und Insolvenzrecht",
+    });
+  });
+
+  it("derives the length from an exam_time range and hides the button without one", async () => {
+    const withRange = await renderHub({
+      ...base,
+      entries,
+      frontmatter: { "Wirtschaftsrecht/Klausur.md": { exam_date: isoInDays(30), exam_time: "09:00–10:30" } },
+    });
+    expect(mockBtn(withRange.root)?.textContent).toBe("Mock exam (90 min)");
+    const without = await renderHub({
+      ...base,
+      entries,
+      frontmatter: { "Wirtschaftsrecht/Klausur.md": { exam_date: isoInDays(30) } },
+    });
+    expect(mockBtn(without.root)).toBeUndefined();
+  });
+});

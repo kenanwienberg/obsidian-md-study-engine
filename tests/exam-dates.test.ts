@@ -207,3 +207,20 @@ describe("sanitizeExamDateOverrides", () => {
     expect(sanitizeExamDateOverrides("2027-01-01")).toEqual({});
   });
 });
+
+describe("parseExamMinutes", () => {
+  it("reads exam_minutes, then dauer_min, then an exam_time range", async () => {
+    const { parseExamMinutes, parseExamTime } = await import("../src/formats");
+    expect(parseExamMinutes({ exam_minutes: 90, dauer_min: 120 })).toBe(90);
+    expect(parseExamMinutes({ dauer_min: 120 })).toBe(120);
+    expect(parseExamMinutes({ dauer_min: "60" })).toBe(60);
+    expect(parseExamMinutes({ exam_time: "09:00–11:00" })).toBe(120);
+    expect(parseExamMinutes({ exam_time: "9:00 - 10:30 Uhr" })).toBe(90);
+    expect(parseExamMinutes({ exam_time: "09:00" })).toBeNull();
+    expect(parseExamMinutes({ exam_time: "11:00–09:00" })).toBeNull();
+    expect(parseExamMinutes({ exam_minutes: 0 })).toBeNull();
+    expect(parseExamMinutes({ exam_minutes: "lots" })).toBeNull();
+    expect(parseExamMinutes(undefined)).toBeNull();
+    expect(parseExamTime("09:00–11:00")).toBe("09:00");
+  });
+});

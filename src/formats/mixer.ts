@@ -32,6 +32,12 @@ export interface CustomExamFilter {
   readonly balanceByFolder?: boolean;
   /** Optional explicit folder key per quizId for balancing (defaults to parent folder of quiz.path). */
   readonly folderByQuizId?: ReadonlyMap<string, string>;
+  /**
+   * Optional relative weight per balancing key (e.g. course parts 60 / 40). Keys without a weight
+   * get none of the budget and only fill up what the weighted groups could not supply.
+   * Undefined: every group gets an equal share.
+   */
+  readonly folderWeights?: ReadonlyMap<string, number>;
   /** Automatically set time limit to 1 minute per point (rounded up, min 1 min) based on drawn questions. */
   readonly autoTimeFromPoints?: boolean;
   /** Explicit time limit in minutes (used when autoTimeFromPoints is false; null = untimed). */
@@ -183,6 +189,34 @@ function defaultFolderKey(quiz: Quiz): string {
   return idx === -1 ? "/" : norm.slice(0, idx);
 }
 
+/** Share of the budget per balancing group: by `weights` if any group has one, else equal. */
+function folderShares(keys: readonly string[], weights?: ReadonlyMap<string, number>): number[] {
+  const raw = keys.map((k) => {
+    const w = weights?.get(k);
+    return w !== undefined && Number.isFinite(w) && w > 0 ? w : 0;
+  });
+  const sum = raw.reduce((a, b) => a + b, 0);
+  if (!weights || sum <= 0) return keys.map(() => 1 / keys.length);
+  return raw.map((w) => w / sum);
+}
+
+/** Whole question counts per group that add up to `total` (largest remainder first, ties by order). */
+function countQuotas(total: number, shares: readonly number[]): number[] {
+  const exact = shares.map((s) => s * total);
+  const quotas = exact.map(Math.floor);
+  let left = total - quotas.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((x, i) => ({ i, frac: x - Math.floor(x), share: shares[i]! }))
+    .filter((o) => o.share > 0)
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const o of order) {
+    if (left <= 0) break;
+    quotas[o.i]! += 1;
+    left -= 1;
+  }
+  return quotas;
+}
+
 /**
  * Build an in-memory synthetic `Quiz` (`quizId: "custom"`) by filtering and sampling questions
  * across one or more vault quizzes. Supports count or target-points sampling, optional balanced
@@ -218,19 +252,20 @@ export function buildCustomExamQuiz(
   }
 
   if (filter.balanceByFolder && byFolder.size > 1) {
+    const folderKeys = [...byFolder.keys()];
     const folderBuckets = [...byFolder.values()].map((list) =>
       shouldShuffle ? shuffleInPlace([...list], rng) : [...list],
     );
-    const numFolders = folderBuckets.length;
+    const shares = folderShares(folderKeys, filter.folderWeights);
 
     if (targetMode === "points") {
       const totalTargetPts = Math.max(1, filter.targetPoints ?? 60);
-      const perFolderPts = totalTargetPts / numFolders;
       const pickedIds = new Set<string>();
       let accumulatedPts = 0;
 
-      for (const bucket of folderBuckets) {
-        const slice = drawByPoints(bucket, perFolderPts);
+      for (const [i, bucket] of folderBuckets.entries()) {
+        if (shares[i]! <= 0) continue;
+        const slice = drawByPoints(bucket, totalTargetPts * shares[i]!);
         for (const q of slice) {
           selected.push(q);
           pickedIds.add(q.questionId);
@@ -253,14 +288,11 @@ export function buildCustomExamQuiz(
       }
     } else {
       const totalCount = Math.max(1, Math.min(Math.floor(filter.count), pool.length));
-      const basePerFolder = Math.floor(totalCount / numFolders);
-      let remainder = totalCount % numFolders;
+      const quotas = countQuotas(totalCount, shares);
       const pickedIds = new Set<string>();
 
-      for (const bucket of folderBuckets) {
-        const quota = basePerFolder + (remainder > 0 ? 1 : 0);
-        if (remainder > 0) remainder -= 1;
-        const slice = bucket.slice(0, quota);
+      for (const [i, bucket] of folderBuckets.entries()) {
+        const slice = bucket.slice(0, quotas[i]);
         for (const q of slice) {
           selected.push(q);
           pickedIds.add(q.questionId);
