@@ -6,16 +6,29 @@ import { HUB_AUTO_REFRESH_DELAY_MS, HubView } from "../src/views/HubView";
 
 type Handler = (...args: unknown[]) => void;
 
-function makeHub(docTypes: Record<string, string | null> = {}, knownPaths: string[] = []) {
+function makeHub(
+  docTypes: Record<string, string | null> = {},
+  knownPaths: string[] = [],
+  opts: { entries?: unknown[]; frontmatter?: Record<string, Record<string, unknown>> } = {},
+) {
   const handlers = new Map<string, Handler[]>();
   const on = (source: string) => (name: string, cb: Handler) => {
     const key = `${source}:${name}`;
     handlers.set(key, [...(handlers.get(key) ?? []), cb]);
     return { key };
   };
+  /** Frontmatter per note path; tests mutate it to simulate edits. */
+  const frontmatter: Record<string, Record<string, unknown>> = { ...(opts.frontmatter ?? {}) };
+  const md = (path: string) =>
+    Object.assign(new TFile(), { path, name: path.slice(path.lastIndexOf("/") + 1), extension: "md" });
   const app = {
-    metadataCache: { on: on("metadataCache") },
-    vault: { on: on("vault") },
+    metadataCache: {
+      on: on("metadataCache"),
+      getFileCache: (f: { path: string }) =>
+        frontmatter[f.path] ? { frontmatter: frontmatter[f.path] } : null,
+      getCache: (path: string) => (frontmatter[path] ? { frontmatter: frontmatter[path] } : null),
+    },
+    vault: { on: on("vault"), getMarkdownFiles: () => Object.keys(frontmatter).map(md) },
     workspace: { on: on("workspace") },
   };
   const paths = {
@@ -24,15 +37,15 @@ function makeHub(docTypes: Record<string, string | null> = {}, knownPaths: strin
     agentsFile: "study/AGENTS.md",
     sessionsDir: "study/sessions",
   };
-  const discoverAllQuizzes = vi.fn(async () => []);
+  const discoverAllQuizzes = vi.fn(async () => opts.entries ?? []);
   const plugin = {
-    settings: { archivedSubjectFolders: [], archivedSessionIds: [] },
+    settings: { archivedSubjectFolders: [], archivedSessionIds: [], subjectExamDates: {} },
     isAnkiConnectAvailable: () => false,
     vaultService: {
       discoverAllQuizzes,
       discoverInProgressSessions: async () => [],
       discoverRecentSubmittedSessions: async () => [],
-      collectPracticedQuestionIds: async () => new Set<string>(),
+      collectGradedHistory: async () => [],
       detectSuggestedStudyFolder: () => null,
       getStudyPaths: () => paths,
       getAgentFilesStatus: () => ({ paths, hasFormatMd: true, hasAgentsMd: true, allReady: true }),
@@ -44,10 +57,9 @@ function makeHub(docTypes: Record<string, string | null> = {}, knownPaths: strin
   const emit = (key: string, ...args: unknown[]) => {
     for (const cb of handlers.get(key) ?? []) cb(...args);
   };
-  const md = (path: string) => Object.assign(new TFile(), { path, extension: "md" });
   /** Number of renders so far (each render discovers quizzes once). */
   const renders = () => discoverAllQuizzes.mock.calls.length;
-  return { view, emit, md, renders, handlers };
+  return { view, emit, md, renders, handlers, frontmatter };
 }
 
 beforeEach(() => {
@@ -140,5 +152,68 @@ describe("HubView auto-refresh on vault changes", () => {
     await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
     expect(document.activeElement?.classList.contains("mse-hub-search")).toBe(true);
     hub.view.containerEl.remove();
+  });
+
+  it("re-renders when an Anki stats report changes", async () => {
+    const hub = makeHub();
+    await hub.view.onOpen();
+    hub.emit("metadataCache:changed", hub.md("Law/anki-stats.md"));
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(2);
+  });
+
+  it("re-renders when a note gains an exam_date", async () => {
+    const hub = makeHub();
+    await hub.view.onOpen();
+    hub.frontmatter["Law/Klausur.md"] = { exam_date: "2027-06-17" };
+    hub.emit("metadataCache:changed", hub.md("Law/Klausur.md"));
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(2);
+  });
+
+  it("re-renders when a tracked exam-date note loses its date, is renamed, or deleted", async () => {
+    const entry = {
+      file: { path: "Law/quizzes/q.md", basename: "q" },
+      folder: "Law/quizzes",
+      errors: [],
+      quiz: {
+        quizId: "law",
+        title: "Law",
+        path: "Law/quizzes/q.md",
+        tags: [],
+        timeMin: null,
+        questions: [{ questionId: "l1", points: 1 }],
+      },
+    };
+    const hub = makeHub({}, [], {
+      entries: [entry],
+      frontmatter: { "Law/Klausur.md": { exam_date: "2027-06-17" } },
+    });
+    await hub.view.onOpen();
+
+    // The date is removed: the note no longer has exam_date, but the hub tracked it.
+    hub.frontmatter["Law/Klausur.md"] = { modul: "Law" };
+    hub.emit("metadataCache:changed", hub.md("Law/Klausur.md"));
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(2);
+
+    // That render no longer tracks it, so further edits to the note are ignored.
+    hub.emit("metadataCache:changed", hub.md("Law/Klausur.md"));
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(2);
+
+    // Tracked again once the date is back; then a rename and a delete both refresh.
+    hub.frontmatter["Law/Klausur.md"] = { exam_date: "2027-06-18" };
+    hub.emit("metadataCache:changed", hub.md("Law/Klausur.md"));
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(3);
+
+    hub.emit("vault:rename", hub.md("Archive/Klausur.md"), "Law/Klausur.md");
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(4);
+
+    hub.emit("vault:delete", hub.md("Law/Klausur.md"));
+    await vi.advanceTimersByTimeAsync(HUB_AUTO_REFRESH_DELAY_MS);
+    expect(hub.renders()).toBe(5);
   });
 });

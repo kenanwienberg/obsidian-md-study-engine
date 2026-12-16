@@ -1683,3 +1683,284 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   color: var(--text-on-accent, #fff);
   background-color: var(--color-orange);
 }
+
+/* Student dashboard: one card per module with readiness light and exam countdown */
+.mse-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--size-4-3, 12px);
+  margin-top: var(--size-4-2, 8px);
+}
+
+/* Traffic-light colors, shared by the card, its pill and its bar */
+.mse-dash-card.is-green,
+.mse-ready-pill.is-green,
+.mse-ready-bar.is-green {
+  --mse-light: var(--color-green, #22c55e);
+  --mse-light-rgb: var(--color-green-rgb, 34, 197, 94);
+}
+
+.mse-dash-card.is-yellow,
+.mse-ready-pill.is-yellow,
+.mse-ready-bar.is-yellow {
+  --mse-light: var(--color-yellow, #eab308);
+  --mse-light-rgb: var(--color-yellow-rgb, 234, 179, 8);
+}
+
+.mse-dash-card.is-red,
+.mse-ready-pill.is-red,
+.mse-ready-bar.is-red {
+  --mse-light: var(--color-red, #ef4444);
+  --mse-light-rgb: var(--color-red-rgb, 239, 68, 68);
+}
+
+.mse-dash-card.is-none,
+.mse-ready-pill.is-none,
+.mse-ready-bar.is-none {
+  --mse-light: var(--text-faint);
+  --mse-light-rgb: var(--mono-rgb-100, 128, 128, 128);
+}
+
+.mse-dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2, 8px);
+  min-width: 0;
+  padding: var(--size-4-3, 12px);
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--mse-light, var(--background-modifier-border));
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.mse-dash-card.is-attention {
+  border-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.55);
+  border-left-color: var(--mse-light, var(--color-orange));
+  box-shadow: 0 0 0 1px rgba(var(--color-orange-rgb, 245, 158, 11), 0.2);
+}
+
+.mse-dash-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  min-width: 0;
+}
+
+.mse-dash-heading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mse-dash-title {
+  overflow: hidden;
+  font-weight: var(--font-semibold, 600);
+  color: var(--text-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mse-dash-subtitle {
+  overflow: hidden;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mse-ready-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-2-2, 4px);
+  padding: 2px var(--size-4-2, 8px);
+  border: 1px solid rgba(var(--mse-light-rgb), 0.45);
+  border-radius: var(--radius-l, 10px);
+  background-color: rgba(var(--mse-light-rgb), 0.14);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold, 600);
+  color: var(--text-normal);
+  white-space: nowrap;
+}
+
+.mse-ready-pill::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--mse-light);
+}
+
+.mse-ready-pill.is-none {
+  color: var(--text-muted);
+}
+
+/* Exam countdown badge (a button: click to set or edit the date) */
+.mse-dash-card-head .mse-countdown {
+  flex: 0 0 auto;
+}
+
+.mse-countdown {
+  height: auto;
+  padding: 2px var(--size-4-2, 8px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l, 10px);
+  background-color: var(--background-primary);
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: var(--cursor, pointer);
+}
+
+.mse-countdown:hover {
+  border-color: var(--interactive-accent);
+  color: var(--text-normal);
+}
+
+.mse-countdown.is-unset {
+  border-style: dashed;
+  background-color: transparent;
+  color: var(--text-faint);
+}
+
+.mse-countdown.is-soon {
+  border-color: rgba(var(--color-yellow-rgb, 234, 179, 8), 0.55);
+  background-color: rgba(var(--color-yellow-rgb, 234, 179, 8), 0.12);
+  color: var(--text-normal);
+}
+
+.mse-countdown.is-urgent {
+  border-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.6);
+  background-color: rgba(var(--color-orange-rgb, 245, 158, 11), 0.16);
+  color: var(--text-warning, var(--color-orange));
+  font-weight: var(--font-semibold, 600);
+}
+
+.mse-countdown.is-today {
+  border-color: rgba(var(--color-red-rgb, 239, 68, 68), 0.6);
+  background-color: rgba(var(--color-red-rgb, 239, 68, 68), 0.16);
+  color: var(--text-error, var(--color-red));
+  font-weight: var(--font-semibold, 600);
+}
+
+.mse-countdown.is-past {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.mse-attention-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-warning, var(--color-orange));
+  white-space: nowrap;
+}
+
+/* Readiness bar: a native <progress>, so the fill needs no inline width */
+.mse-ready-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: none;
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--background-modifier-border);
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.mse-ready-bar::-webkit-progress-bar {
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--background-modifier-border);
+}
+
+.mse-ready-bar::-webkit-progress-value {
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--mse-light, var(--interactive-accent));
+  transition: width 200ms ease;
+}
+
+.mse-ready-bar::-moz-progress-bar {
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--mse-light, var(--interactive-accent));
+}
+
+.mse-dash-signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-2-2, 4px) var(--size-4-2, 8px);
+  min-width: 0;
+}
+
+.mse-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px var(--size-4-2, 8px);
+  border-radius: var(--radius-s, 6px);
+  background-color: var(--background-modifier-hover);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.mse-chip.is-anki {
+  background-color: rgba(var(--color-accent-rgb, 124, 58, 237), 0.1);
+}
+
+.mse-dash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+}
+
+.mse-dash-actions .mse-dash-sets-toggle {
+  margin-left: auto;
+}
+
+.mse-dash-sets-toggle::after {
+  content: " ▸";
+}
+
+.mse-dash-sets-toggle.is-open::after {
+  content: " ▾";
+}
+
+.mse-dash-sets {
+  display: none;
+  flex-direction: column;
+  gap: var(--size-2-2, 4px);
+  padding-top: var(--size-4-2, 8px);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.mse-dash-sets.is-open {
+  display: flex;
+}
+
+/* Exam date dialog */
+.mse-exam-date-field {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-3, 12px);
+  margin: var(--size-4-3, 12px) 0 var(--size-4-2, 8px);
+}
+
+.mse-exam-date-label {
+  font-weight: var(--font-semibold, 600);
+}
+
+.mse-exam-date-input {
+  flex: 0 1 12em;
+}
+
+.mse-exam-date-hint {
+  margin: 0;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.mse-exam-date-modal .mse-exam-date-clear {
+  margin-right: auto;
+}

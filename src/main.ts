@@ -13,7 +13,12 @@ import {
   fetchAnkiCardStats,
   renderAnkiStatsReport,
 } from "./anki/ankiStats";
-import { groupBySubject, isInArchivedSubject, type Quiz } from "./formats";
+import {
+  groupBySubject,
+  isInArchivedSubject,
+  type Quiz,
+  sanitizeExamDateOverrides,
+} from "./formats";
 import {
   DEFAULT_SETTINGS,
   type MdStudyEngineSettings,
@@ -202,6 +207,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       Array.isArray(value) ? value.filter((f): f is string => typeof f === "string") : [];
     this.settings.archivedSubjectFolders = stringList(this.settings.archivedSubjectFolders);
     this.settings.archivedSessionIds = stringList(this.settings.archivedSessionIds);
+    this.settings.subjectExamDates = sanitizeExamDateOverrides(this.settings.subjectExamDates);
   }
 
   async saveSettings(): Promise<void> {

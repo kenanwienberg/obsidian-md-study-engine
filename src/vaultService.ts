@@ -605,6 +605,14 @@ export class VaultService {
    * partial, or guessed. Read-only scan of existing session and review notes.
    */
   async collectWeakQuestionIds(): Promise<Set<string>> {
+    return collectWeakQuestionIds(await this.collectGradedHistory());
+  }
+
+  /**
+   * Every submitted session with its review (only looked up when the session has open answers).
+   * Feeds "Repeat mistakes", coverage and the dashboard readiness from a single scan.
+   */
+  async collectGradedHistory(): Promise<GradedAttemptSource[]> {
     const history: GradedAttemptSource[] = [];
     const index = this.buildReviewIndex();
     for (const { file, session } of await this.loadSubmittedSessions()) {
@@ -615,7 +623,7 @@ export class VaultService {
         : null;
       history.push({ session, review });
     }
-    return collectWeakQuestionIds(history);
+    return history;
   }
 
   /** Question IDs answered in at least one submitted session ("material covered"). */

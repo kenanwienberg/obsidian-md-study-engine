@@ -1,0 +1,172 @@
+import type { CachedMetadata, TFile } from "obsidian";
+import { describe, expect, it } from "vitest";
+import {
+  type SubjectSignalSource,
+  ankiSnapshotFromFrontmatter,
+  ankiStatsPathsFor,
+  collectExamDateCandidates,
+  collectExamDateCandidatesBySubject,
+  readAnkiSnapshot,
+} from "../src/hub/subjectSignals";
+
+type Frontmatter = Record<string, unknown>;
+
+function fakeApp(notes: Record<string, Frontmatter | null>): SubjectSignalSource {
+  const files = Object.keys(notes).map(
+    (path) => ({ path, name: path.slice(path.lastIndexOf("/") + 1) }) as unknown as TFile,
+  );
+  const cacheFor = (path: string): CachedMetadata | null => {
+    if (!Object.prototype.hasOwnProperty.call(notes, path)) return null;
+    const fm = notes[path];
+    return fm ? { frontmatter: fm } : {};
+  };
+  return {
+    vault: { getMarkdownFiles: () => files },
+    metadataCache: {
+      getFileCache: (file: TFile) => cacheFor(file.path),
+      getCache: (path: string) => cacheFor(path),
+    },
+  };
+}
+
+const ANKI_FM: Frontmatter = {
+  generated_by: "mockdown-exams",
+  kind: "anki-stats",
+  updated_at: "2026-12-15T10:00:00.000Z",
+  subject: "Algorithms",
+  cards_total: 85,
+  cards_struggling: 12,
+  cards_learning: 20,
+  cards_strong: 45,
+  cards_unseen: 8,
+  struggling_ids: [],
+  unseen_ids: [],
+};
+
+describe("collectExamDateCandidatesBySubject", () => {
+  const app = fakeApp({
+    "Wirtschaftsrecht/Klausur Wirtschaftsrecht.md": {
+      exam_date: "2027-06-17",
+      exam_time: "9:00",
+      modul: "WR",
+    },
+    "Wirtschaftsrecht/Notizen/Altklausur.md": { exam_date: "2026-02-01" },
+    "Wirtschaftsrecht/quizzes/Set 1.md": { exam_date: "2027-01-01" },
+    "Wirtschaftsrecht/sessions/s1.md": { exam_date: "2027-01-01" },
+    "Wirtschaftsrecht/Kaputt.md": { exam_date: "2027-02-30" },
+    "Wirtschaftsrecht/anki-stats.md": { exam_date: "2027-01-01" },
+    "Fall 2026/Info.md": { exam_date: "2027-03-01" },
+    "Fall 2026/Algorithms/Exam.md": { exam_date: "2027-02-10" },
+    "Root exam.md": { exam_date: "2027-04-01" },
+    "Other/Deep.md": { exam_date: "2027-05-01" },
+    "Wirtschaftsrecht/Plain.md": null,
+  });
+
+  it("collects valid dates with depth and skips plugin folders", () => {
+    expect(collectExamDateCandidates(app, "Wirtschaftsrecht")).toEqual([
+      {
+        date: "2027-06-17",
+        time: "09:00",
+        path: "Wirtschaftsrecht/Klausur Wirtschaftsrecht.md",
+        depth: 0,
+      },
+      { date: "2026-02-01", time: null, path: "Wirtschaftsrecht/Notizen/Altklausur.md", depth: 1 },
+    ]);
+  });
+
+  it("assigns notes to the deepest subject folder and keeps the root to direct children", () => {
+    const map = collectExamDateCandidatesBySubject(app, ["Fall 2026", "Fall 2026/Algorithms/", ""]);
+    expect(map.get("Fall 2026")?.map((c) => c.path)).toEqual(["Fall 2026/Info.md"]);
+    expect(map.get("Fall 2026/Algorithms")?.map((c) => c.path)).toEqual([
+      "Fall 2026/Algorithms/Exam.md",
+    ]);
+    expect(map.get("")?.map((c) => c.path)).toEqual(["Root exam.md"]);
+  });
+
+  it("returns empty lists for subjects without dates", () => {
+    expect(collectExamDateCandidates(app, "Nowhere")).toEqual([]);
+    expect(collectExamDateCandidatesBySubject(app, []).size).toBe(0);
+  });
+});
+
+describe("ankiSnapshotFromFrontmatter", () => {
+  it("reads the counts of a plugin-written report", () => {
+    expect(ankiSnapshotFromFrontmatter(ANKI_FM, "Algorithms/anki-stats.md")).toEqual({
+      total: 85,
+      strong: 45,
+      learning: 20,
+      struggling: 12,
+      unseen: 8,
+      updatedAt: "2026-12-15T10:00:00.000Z",
+      path: "Algorithms/anki-stats.md",
+    });
+  });
+
+  it("accepts numeric strings and Date timestamps", () => {
+    const snap = ankiSnapshotFromFrontmatter({
+      ...ANKI_FM,
+      cards_total: "10",
+      cards_strong: "10",
+      cards_learning: 0,
+      cards_struggling: 0,
+      cards_unseen: 0,
+      updated_at: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(snap).toMatchObject({ total: 10, strong: 10, updatedAt: "2026-12-01T00:00:00.000Z" });
+  });
+
+  it("rejects foreign notes and empty reports", () => {
+    expect(ankiSnapshotFromFrontmatter(null)).toBeNull();
+    expect(ankiSnapshotFromFrontmatter({ ...ANKI_FM, generated_by: "someone" })).toBeNull();
+    expect(ankiSnapshotFromFrontmatter({ ...ANKI_FM, kind: "quiz" })).toBeNull();
+    expect(
+      ankiSnapshotFromFrontmatter({
+        ...ANKI_FM,
+        cards_total: 0,
+        cards_strong: 0,
+        cards_learning: 0,
+        cards_struggling: 0,
+        cards_unseen: 0,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("readAnkiSnapshot", () => {
+  it("reads <folder>/anki-stats.md for normal subjects", () => {
+    const app = fakeApp({ "Algorithms/anki-stats.md": ANKI_FM });
+    expect(readAnkiSnapshot(app, "Algorithms")?.path).toBe("Algorithms/anki-stats.md");
+    expect(readAnkiSnapshot(app, "/Algorithms/", "md-study-engine")?.total).toBe(85);
+    expect(readAnkiSnapshot(app, "Other")).toBeNull();
+  });
+
+  it("checks the study folder, then the vault root, for the vault root subject", () => {
+    expect(ankiStatsPathsFor("", "md-study-engine/")).toEqual([
+      "md-study-engine/anki-stats.md",
+      "anki-stats.md",
+    ]);
+    expect(ankiStatsPathsFor("", "")).toEqual(["anki-stats.md"]);
+    expect(ankiStatsPathsFor("")).toEqual(["anki-stats.md"]);
+
+    const both = fakeApp({
+      "md-study-engine/anki-stats.md": {
+        ...ANKI_FM,
+        cards_total: 5,
+        cards_strong: 5,
+        cards_learning: 0,
+        cards_struggling: 0,
+        cards_unseen: 0,
+      },
+      "anki-stats.md": ANKI_FM,
+    });
+    expect(readAnkiSnapshot(both, "", "md-study-engine")?.path).toBe("md-study-engine/anki-stats.md");
+
+    const rootOnly = fakeApp({ "anki-stats.md": ANKI_FM });
+    expect(readAnkiSnapshot(rootOnly, "", "md-study-engine")?.path).toBe("anki-stats.md");
+  });
+
+  it("skips a report that is not indexed or not ours", () => {
+    const app = fakeApp({ "Algorithms/anki-stats.md": null });
+    expect(readAnkiSnapshot(app, "Algorithms")).toBeNull();
+  });
+});

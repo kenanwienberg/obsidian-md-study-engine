@@ -22,6 +22,11 @@ export interface MdStudyEngineSettings {
   archivedSubjectFolders: string[];
   /** Session IDs of results hidden from "Recent results" (they still count as practice history). */
   archivedSessionIds: string[];
+  /**
+   * Manual exam dates ("YYYY-MM-DD") keyed by normalized subject folder ("" = vault root). They
+   * take priority over `exam_date` frontmatter found in the subject's notes.
+   */
+  subjectExamDates: Record<string, string>;
   /** Opt-in: allow pushing questions to Anki through the AnkiConnect add-on (desktop only). */
   ankiConnectEnabled: boolean;
   /** AnkiConnect endpoint. */
@@ -42,6 +47,7 @@ export const DEFAULT_SETTINGS: MdStudyEngineSettings = {
   hasOpenedHubOnFirstRun: false,
   archivedSubjectFolders: [],
   archivedSessionIds: [],
+  subjectExamDates: {},
   ankiConnectEnabled: false,
   ankiConnectUrl: "http://127.0.0.1:8765",
   ankiRootDeck: "",

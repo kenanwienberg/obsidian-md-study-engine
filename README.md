@@ -22,6 +22,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Free text graded by your agent:** one click copies a grading prompt; your agent writes a review note and the results view picks it up live (points, feedback, error types, next steps).
 
 **Practice**
+- **Student dashboard:** the Study Hub shows one card per subject with a traffic-light readiness score, an exam countdown and quick actions (**Mixed exam**, **Repeat mistakes**, **Not practiced**, and the subject's sets). Subjects with an upcoming exam come first, soonest first. See [Exam dates and readiness](#exam-dates-and-readiness).
 - **Exam mixer:** draw a mixed exam across subjects, sets, tags and question types, without creating extra quiz files.
 - **Repeat mistakes:** draws only questions whose latest attempt was wrong, partial or guessed.
 - **Material covered:** every set shows `5/7 practiced`; the mixer can draw only what you have not practiced yet.
@@ -190,6 +191,31 @@ After **Submit**, multiple choice is graded instantly. Click **Copy grading prom
 
 ### 5. Results and review
 The results view shows your score, the agent's feedback per question and recommended next steps. Use **Repeat mistakes** or **Not practiced yet** in the mixer for the next round.
+
+### Exam dates and readiness
+Each subject card in the Study Hub shows a countdown to its exam. The date comes from:
+
+1. a date you set by clicking the countdown (stored in the plugin settings, wins if present), or
+2. an `exam_date` property on a note in the subject folder, for example `Wirtschaftsrecht/Klausur Wirtschaftsrecht.md`:
+
+```yaml
+---
+exam_date: 2027-06-17   # YYYY-MM-DD
+exam_time: "09:00"      # optional, shown in the tooltip
+---
+```
+
+Notes directly in the subject folder take priority over nested ones; with several dates, the earliest upcoming one is used. Clearing a manual date falls back to the note.
+
+The readiness light combines what the plugin already knows:
+
+| Signal | Score (0–100) |
+|---|---|
+| Mock exams | `40 % × share of questions practiced + 60 % × accuracy` (latest graded attempt per question, smoothed so 1 of 1 correct counts as 67 %) |
+| Anki (from `anki-stats.md`) | strong cards count 100 %, learning 60 %, struggling 20 %, unseen 0 % |
+| Both | `60 % mock exams + 40 % Anki` |
+
+**Green** from 75 (needs at least half the questions practiced), **red** below 45 (only once there are at least 5 graded questions or 10 reviewed Anki cards), **yellow** otherwise, and grey while nothing is practiced yet. The exam date never changes the light: a close exam only highlights cards that are not green yet (**Exam soon**). Hover the score for the breakdown.
 
 ---
 

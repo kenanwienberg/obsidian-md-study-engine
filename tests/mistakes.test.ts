@@ -5,6 +5,7 @@ import {
   type ReviewEntry,
   type Session,
   classifyAttempt,
+  collectLatestOutcomes,
   collectWeakQuestionIds,
 } from "../src/formats";
 
@@ -116,5 +117,42 @@ describe("collectWeakQuestionIds", () => {
       status: "in_progress" as const,
     };
     expect(collectWeakQuestionIds([{ session: running, review: null }]).size).toBe(0);
+  });
+});
+
+describe("collectLatestOutcomes", () => {
+  const older = session("s1", "2026-12-01T10:00:00", [
+    answer({ answerId: "s1#1", questionId: "a", type: "mc", result: "incorrect" }),
+    answer({ answerId: "s1#2", questionId: "b", type: "mc", result: "correct" }),
+    answer({ answerId: "s1#3", questionId: "c", type: "free", maxPoints: 2 }),
+    answer({ answerId: "s1#4", questionId: "d", type: "card" }),
+  ]);
+  const newer = session("s2", "2026-12-10T10:00:00", [
+    answer({ answerId: "s2#1", questionId: "a", type: "mc", result: "correct" }),
+    answer({ answerId: "s2#2", questionId: "b", type: "mc", result: "correct", guessed: true }),
+    answer({ answerId: "s2#3", questionId: "c", type: "free", maxPoints: 2 }),
+  ]);
+  const history = [
+    { session: newer, review: review("s2", { "s2#3": null }) },
+    { session: older, review: review("s1", { "s1#3": 2 }) },
+  ];
+
+  it("keeps the latest graded outcome per question and skips ungraded ones", () => {
+    const outcomes = collectLatestOutcomes(history);
+    expect(Object.fromEntries(outcomes)).toEqual({ a: "ok", b: "weak", c: "ok" });
+    expect(outcomes.has("d")).toBe(false);
+  });
+
+  it("agrees with collectWeakQuestionIds", () => {
+    const weakFromOutcomes = [...collectLatestOutcomes(history)]
+      .filter(([, outcome]) => outcome === "weak")
+      .map(([id]) => id)
+      .sort();
+    expect([...collectWeakQuestionIds(history)].sort()).toEqual(weakFromOutcomes);
+  });
+
+  it("ignores in-progress sessions", () => {
+    const running = { ...newer, status: "in_progress" as const };
+    expect(collectLatestOutcomes([{ session: running, review: null }]).size).toBe(0);
   });
 });

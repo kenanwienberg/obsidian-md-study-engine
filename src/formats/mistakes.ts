@@ -27,8 +27,13 @@ export function classifyAttempt(answer: Answer, review: Review | null): AttemptO
   return entry.points < answer.maxPoints - 1e-9 ? "weak" : "ok";
 }
 
-/** Question IDs whose most recent graded attempt (submitted sessions only) was weak. */
-export function collectWeakQuestionIds(history: readonly GradedAttemptSource[]): Set<string> {
+/**
+ * Outcome of the most recent graded attempt per question ID (submitted sessions only).
+ * Questions without any graded attempt are absent from the map.
+ */
+export function collectLatestOutcomes(
+  history: readonly GradedAttemptSource[],
+): Map<string, AttemptOutcome> {
   const submitted = history
     .filter((h) => h.session.status === "submitted")
     .map((h) => ({ ...h, at: h.session.submittedAt ?? h.session.startedAt }))
@@ -43,9 +48,13 @@ export function collectWeakQuestionIds(history: readonly GradedAttemptSource[]):
       }
     }
   }
+  return latest;
+}
 
+/** Question IDs whose most recent graded attempt (submitted sessions only) was weak. */
+export function collectWeakQuestionIds(history: readonly GradedAttemptSource[]): Set<string> {
   const weak = new Set<string>();
-  for (const [questionId, outcome] of latest) {
+  for (const [questionId, outcome] of collectLatestOutcomes(history)) {
     if (outcome === "weak") weak.add(questionId);
   }
   return weak;

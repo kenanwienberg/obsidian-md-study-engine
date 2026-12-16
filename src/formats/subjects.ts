@@ -22,12 +22,18 @@ export interface SubjectInfo {
   readonly folder: string;
 }
 
-function normalizePath(p: string): string {
+/**
+ * Canonical form of a subject (module) folder path: forward slashes, no leading/trailing or
+ * doubled slashes. Used as key for per-subject settings (archive, exam date overrides).
+ */
+export function normalizeSubjectFolder(p: string): string {
   return p
     .replace(/\\/g, "/")
     .replace(/^\/+|\/+$/g, "")
     .replace(/\/{2,}/g, "/");
 }
+
+const normalizePath = normalizeSubjectFolder;
 
 function parentDir(p: string): string {
   const norm = normalizePath(p);

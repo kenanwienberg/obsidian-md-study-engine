@@ -1,12 +1,32 @@
 import { ItemView, Notice, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
 import {
+  type AttemptOutcome,
   computeCoverage,
+  computeReadiness,
+  collectLatestOutcomes,
+  collectPracticedQuestionIds,
+  type ExamDateCandidate,
+  type ExamDateInfo,
+  type ExamSignal,
+  examDateOverride,
+  examSignalFor,
+  formatCountdown,
   formatCoverage,
   formatNumber,
+  formatReadinessPill,
+  GREEN_MIN_COVERAGE,
   groupBySubject,
   isAnswered,
   isInArchivedSubject,
+  needsAttention,
+  normalizeSubjectFolder,
+  pickExamDate,
+  type Readiness,
+  readinessLabel,
+  resolveExamDate,
+  type SubjectGroup,
 } from "../formats";
+import { collectExamDateCandidatesBySubject, readAnkiSnapshot } from "../hub/subjectSignals";
 import type MdStudyEnginePlugin from "../main";
 import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
 import type {
@@ -14,6 +34,7 @@ import type {
   SessionFileEntry,
   SubmittedSessionSummaryEntry,
 } from "../vaultService";
+import { ExamDateModal } from "./ExamDateModal";
 import { ValidationModal } from "./ValidationModal";
 
 export const VIEW_TYPE_HUB = "md-study-engine-hub-view";
@@ -21,19 +42,70 @@ export const VIEW_TYPE_HUB = "md-study-engine-hub-view";
 /** Delay before re-rendering after vault changes, so bursts (sync, an agent writing) render once. */
 export const HUB_AUTO_REFRESH_DELAY_MS = 500;
 
+const ANKI_STATS_FILE = "anki-stats.md";
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** What the dashboard sort needs from a module card. */
+export interface DashboardSortKey {
+  readonly name: string;
+  readonly folder?: string;
+  readonly examDate: Pick<ExamDateInfo, "daysLeft">;
+}
+
+function dashboardBucket(daysLeft: number | null): number {
+  if (daysLeft === null) return 1;
+  return daysLeft >= 0 ? 0 : 2;
+}
+
+/**
+ * Dashboard order: upcoming exams soonest first, then modules without an exam date
+ * alphabetically, then past exams most recent first. Ties sort by name (natural order).
+ */
+export function compareDashboardModules(a: DashboardSortKey, b: DashboardSortKey): number {
+  const da = a.examDate.daysLeft;
+  const db = b.examDate.daysLeft;
+  const bucket = dashboardBucket(da) - dashboardBucket(db);
+  if (bucket !== 0) return bucket;
+  if (da !== null && db !== null && da !== db) {
+    return da >= 0 ? da - db : db - da;
+  }
+  return (
+    naturalCollator.compare(a.name, b.name) ||
+    naturalCollator.compare(a.folder ?? "", b.folder ?? "")
+  );
+}
+
+/** One module (subject) card on the dashboard, computed once per data load. */
+interface DashboardModule extends DashboardSortKey {
+  readonly group: SubjectGroup<QuizFileEntry>;
+  readonly folder: string;
+  readonly examDate: ExamDateInfo;
+  readonly examCandidates: readonly ExamDateCandidate[];
+  readonly readiness: Readiness;
+  readonly attention: boolean;
+  readonly signal: ExamSignal;
+  readonly validCount: number;
+}
+
 export class HubView extends ItemView {
   private readonly plugin: MdStudyEnginePlugin;
   private filterQuery = "";
   private renderToken = 0;
   /** Questions answered in a submitted session, for the "x/y practiced" hint per set. */
   private practicedQuestionIds: ReadonlySet<string> = new Set();
+  /** Latest graded outcome per question ID (drives readiness and "Repeat mistakes"). */
+  private latestOutcomes: ReadonlyMap<string, AttemptOutcome> = new Map();
+  /** Active module cards, sorted for display. */
+  private dashboardModules: DashboardModule[] = [];
+  /** Notes that supplied an exam date in the last render (to notice when it is removed). */
+  private examDateNotePaths = new Set<string>();
   private allQuizzes: QuizFileEntry[] = [];
   private inProgressQuizIds = new Set<string>();
   private quizListEl: HTMLElement | null = null;
   private feedbackTimers: number[] = [];
   /** Whether the user opened the "How it works" guide via the "?" button (kept across re-renders). */
   private guideRequested = false;
-  /** Subject groups the user expanded in the Sets list (collapsed by default; kept while Obsidian runs). */
+  /** Module cards whose Sets list the user expanded (collapsed by default; kept while Obsidian runs). */
   private expandedSubjects = new Set<string>();
   private autoRefreshTimerId: number | null = null;
   /** A vault change arrived while the hub was hidden; re-render once it is shown again. */
@@ -95,7 +167,12 @@ export class HubView extends ItemView {
       docType === "review" ||
       // Deleted, renamed, or no longer a study note: only known from what the hub already showed.
       vaultService.isKnownStudyPath(file.path) ||
-      vaultService.isKnownStudyPath(oldPath);
+      vaultService.isKnownStudyPath(oldPath) ||
+      // Dashboard signals: Anki reports and notes that set (or used to set) an exam date.
+      file.name === ANKI_STATS_FILE ||
+      this.examDateNotePaths.has(file.path) ||
+      this.examDateNotePaths.has(oldPath) ||
+      this.app.metadataCache.getFileCache(file)?.frontmatter?.["exam_date"] !== undefined;
     if (relevant) {
       this.scheduleAutoRefresh();
     }
@@ -179,7 +256,7 @@ export class HubView extends ItemView {
   async render(options?: { showRefreshedFeedback?: boolean }): Promise<void> {
     const token = ++this.renderToken;
     const archivedResultIds = new Set(this.plugin.settings.archivedSessionIds);
-    const [quizzes, inProgress, recentSubmitted, archivedResults, practiced] = await Promise.all([
+    const [quizzes, inProgress, recentSubmitted, archivedResults, history] = await Promise.all([
       this.plugin.vaultService.discoverAllQuizzes(),
       this.plugin.vaultService.discoverInProgressSessions(),
       this.plugin.vaultService.discoverRecentSubmittedSessions(
@@ -192,7 +269,7 @@ export class HubView extends ItemView {
             (session) => archivedResultIds.has(session.sessionId),
           )
         : Promise.resolve([]),
-      this.plugin.vaultService.collectPracticedQuestionIds(),
+      this.plugin.vaultService.collectGradedHistory(),
     ]);
     if (token !== this.renderToken) {
       return;
@@ -205,7 +282,8 @@ export class HubView extends ItemView {
     const filterHadFocus =
       this.contentEl.ownerDocument.activeElement?.classList.contains("mse-hub-search") ?? false;
     this.allQuizzes = quizzes;
-    this.practicedQuestionIds = practiced;
+    this.practicedQuestionIds = collectPracticedQuestionIds(history.map((h) => h.session));
+    this.latestOutcomes = collectLatestOutcomes(history);
     this.inProgressQuizIds = new Set(
       inProgress.flatMap((e) => (e.session ? [e.session.quizId] : [])),
     );
@@ -614,6 +692,7 @@ export class HubView extends ItemView {
     });
 
     this.quizListEl = quizzesSection.createDiv({ cls: "mse-hub-quiz-list" });
+    this.dashboardModules = this.buildDashboardModules();
     this.renderQuizList();
 
     // Section: Recent Submitted Results & Reviews
@@ -852,8 +931,7 @@ export class HubView extends ItemView {
       return;
     }
 
-    const active = this.activeQuizzes();
-    if (active.length === 0) {
+    if (this.dashboardModules.length === 0) {
       this.quizListEl.createDiv({
         cls: "mse-muted mse-hub-empty",
         text: "All subjects are archived. Restore one below to practice it again.",
@@ -862,7 +940,7 @@ export class HubView extends ItemView {
     }
 
     const q = this.filterQuery.trim().toLowerCase();
-    const filtered = active.filter((entry) => {
+    const matches = (entry: QuizFileEntry): boolean => {
       if (!q) return true;
       const haystack = [
         entry.file.path,
@@ -874,9 +952,16 @@ export class HubView extends ItemView {
         .join(" ")
         .toLowerCase();
       return haystack.includes(q);
+    };
+
+    // Readiness and exam dates always use the whole module; the filter only narrows which cards
+    // and sets are shown. While filtering, every card with matches shows its sets expanded.
+    const visible = this.dashboardModules.flatMap((module) => {
+      const sets = module.group.items.filter(matches);
+      return sets.length > 0 ? [{ module, sets }] : [];
     });
 
-    if (filtered.length === 0) {
+    if (visible.length === 0) {
       this.quizListEl.createDiv({
         cls: "mse-muted mse-hub-empty",
         text: `No sets match "${this.filterQuery}".`,
@@ -884,205 +969,361 @@ export class HubView extends ItemView {
       return;
     }
 
-    // Group by subject (module folder, same rules as the exam mixer). Collapsed by default;
-    // while a filter is active every group with matches is shown expanded.
-    const filtering = q.length > 0;
-    const groups = groupBySubject(filtered, (entry) => ({
+    const grid = this.quizListEl.createDiv({ cls: "mse-dash-grid" });
+    for (const { module, sets } of visible) {
+      this.renderModuleCard(grid, module, sets, q.length > 0);
+    }
+  }
+
+  /** Readiness, exam date and Anki signals for every active module, sorted for display. */
+  private buildDashboardModules(): DashboardModule[] {
+    const groups = groupBySubject(this.activeQuizzes(), (entry) => ({
       title: entry.quiz?.title ?? entry.file.basename,
       path: entry.file.path,
     }));
+    const now = new Date();
+    const overrides = this.plugin.settings.subjectExamDates ?? {};
+    const studyFolder = this.plugin.vaultService.getStudyPaths().studyFolder;
+    const candidatesBySubject = collectExamDateCandidatesBySubject(
+      this.app,
+      groups.map((g) => g.folder),
+    );
 
-    for (const group of groups) {
-      const items = group.items;
-      const groupWrap = this.quizListEl.createEl("details", { cls: "mse-hub-folder-group" });
-      groupWrap.open = filtering || this.expandedSubjects.has(group.key);
-      groupWrap.addEventListener("toggle", () => {
-        // Only remember choices made on the unfiltered list.
-        if (this.filterQuery.trim()) return;
-        if (groupWrap.open) {
-          this.expandedSubjects.add(group.key);
-        } else {
-          this.expandedSubjects.delete(group.key);
-        }
-      });
-
-      const summary = groupWrap.createEl("summary", { cls: "mse-hub-folder-summary" });
-      const chevron = summary.createSpan({ cls: "mse-hub-folder-chevron" });
-      setIcon(chevron, "chevron-right");
-      const nameWrap = summary.createDiv({ cls: "mse-hub-folder-text" });
-      const folderHint = group.folder || "Vault root";
-      nameWrap.createSpan({
-        cls: "mse-hub-folder-name",
-        text: group.name,
-        attr: { title: folderHint },
-      });
-      nameWrap.createSpan({ cls: "mse-hub-folder-path", text: folderHint });
-
-      const validQuizzes = items.flatMap((entry) => (entry.quiz ? [entry.quiz] : []));
+    this.examDateNotePaths = new Set();
+    const modules = groups.map((group): DashboardModule => {
+      const validQuizzes = group.items.flatMap((entry) => (entry.quiz ? [entry.quiz] : []));
       const questionIds = validQuizzes.flatMap((quiz) => quiz.questions.map((x) => x.questionId));
-      const coverage = computeCoverage(questionIds, this.practicedQuestionIds);
-      const summaryParts = [
-        `${items.length} set${items.length === 1 ? "" : "s"}`,
-        `${questionIds.length} q`,
-        formatCoverage(coverage),
-      ];
-      const brokenCount = items.length - validQuizzes.length;
-      if (brokenCount > 0) {
-        summaryParts.push(`${brokenCount} with errors`);
-      }
-      summary.createSpan({ cls: "mse-muted mse-hub-folder-stats", text: summaryParts.join(" · ") });
-
-      // Practice straight from the subject: opens the mixer with this subject preselected.
-      const subjectActions = summary.createDiv({ cls: "mse-btn-row mse-hub-folder-actions" });
-      const addSubjectAction = (
-        text: string,
-        title: string,
-        preset: { onlyUnpracticed?: boolean },
-        disabled = false,
-      ): void => {
-        const btn = subjectActions.createEl("button", {
-          text,
-          cls: "mse-btn-sm",
-          attr: { type: "button", title },
-        });
-        btn.disabled = disabled;
-        btn.addEventListener("click", (evt) => {
-          // Buttons live inside <summary>: don't toggle the group.
-          evt.preventDefault();
-          evt.stopPropagation();
-          void this.plugin.openCustomExamMixer({ subjectKey: group.key, ...preset });
-        });
+      const signal = examSignalFor(questionIds, this.practicedQuestionIds, this.latestOutcomes);
+      const examCandidates = candidatesBySubject.get(normalizeSubjectFolder(group.folder)) ?? [];
+      for (const c of examCandidates) this.examDateNotePaths.add(c.path);
+      const examDate = resolveExamDate(group.folder, overrides, examCandidates, now);
+      const anki = readAnkiSnapshot(this.app, group.folder, studyFolder);
+      const readiness = computeReadiness(signal, anki, now);
+      return {
+        group,
+        name: group.name,
+        folder: group.folder,
+        examDate,
+        examCandidates,
+        readiness,
+        attention: needsAttention(readiness, examDate.state),
+        signal,
+        validCount: validQuizzes.length,
       };
-      const archiveBtn = subjectActions.createEl("button", {
-        cls: "mse-btn-sm mse-hub-archive-btn",
+    });
+    return modules.sort(compareDashboardModules);
+  }
+
+  private renderModuleCard(
+    grid: HTMLElement,
+    module: DashboardModule,
+    sets: readonly QuizFileEntry[],
+    filtering: boolean,
+  ): void {
+    const { group, readiness, examDate, signal } = module;
+    const card = grid.createDiv({ cls: `mse-dash-card is-${readiness.light}` });
+    card.toggleClass("is-attention", module.attention);
+
+    // Header: readiness pill, module name, exam countdown, archive.
+    const head = card.createDiv({ cls: "mse-dash-card-head" });
+    const pillTitle = readinessTooltip(readiness);
+    head.createSpan({
+      cls: `mse-ready-pill is-${readiness.light}`,
+      text: formatReadinessPill(readiness),
+      attr: { title: pillTitle, "aria-label": pillTitle.replace(/\n/g, ". ") },
+    });
+
+    const heading = head.createDiv({ cls: "mse-dash-heading" });
+    const folderHint = group.folder || "Vault root";
+    heading.createSpan({ cls: "mse-dash-title", text: group.name, attr: { title: folderHint } });
+    if (group.folder && group.folder !== group.name) {
+      heading.createSpan({ cls: "mse-dash-subtitle", text: group.folder });
+    }
+
+    const countdownTitle = countdownTooltip(examDate, group.name);
+    const countdownBtn = head.createEl("button", {
+      cls: `mse-countdown is-${examDate.state}`,
+      text: formatCountdown(examDate),
+      attr: { type: "button", title: countdownTitle, "aria-label": countdownTitle },
+    });
+    countdownBtn.addEventListener("click", () => this.openExamDateModal(module));
+
+    if (module.attention) {
+      head.createSpan({ cls: "mse-attention-label", text: "Exam soon" });
+    }
+
+    const archiveBtn = head.createEl("button", {
+      cls: "mse-btn-sm mse-hub-archive-btn",
+      attr: {
+        type: "button",
+        title: "Archive subject: hide it from the hub and the exam mixer (files stay untouched)",
+        "aria-label": `Archive ${group.name}`,
+      },
+    });
+    setIcon(archiveBtn, "archive");
+    archiveBtn.addEventListener("click", () => {
+      void this.setSubjectArchived(group.folder, true);
+    });
+
+    // Readiness bar: a native <progress>, so no inline width is needed.
+    card.createEl("progress", {
+      cls: `mse-ready-bar is-${readiness.light}`,
+      attr: {
+        max: "100",
+        value: String(readiness.score ?? 0),
+        "aria-label": `Readiness ${formatReadinessPill(readiness)}`,
+      },
+    });
+
+    // Signal chips.
+    const signals = card.createDiv({ cls: "mse-dash-signals" });
+    for (const chip of readiness.chips) {
+      signals.createSpan({
+        cls: chip.kind === "anki" ? "mse-chip is-anki" : "mse-chip",
+        text: chip.text,
+      });
+    }
+    if (readiness.chips.length === 0) {
+      signals.createSpan({
+        cls: "mse-chip",
+        text: `${signal.total} question${signal.total === 1 ? "" : "s"} · not practiced yet`,
+      });
+    }
+    const brokenCount = group.items.length - module.validCount;
+    if (brokenCount > 0) {
+      signals.createSpan({
+        cls: "mse-chip",
+        text: `${brokenCount} set${brokenCount === 1 ? "" : "s"} with errors`,
+      });
+    }
+
+    // Quick actions: practice straight from the module (mixer with this subject preselected).
+    const actions = card.createDiv({ cls: "mse-dash-actions" });
+    const addAction = (
+      text: string,
+      title: string,
+      preset: { onlyUnpracticed?: boolean; onlyMistakes?: boolean },
+      opts: { cta?: boolean; disabled?: boolean } = {},
+    ): void => {
+      const btn = actions.createEl("button", {
+        text,
+        cls: opts.cta ? "mod-cta mse-btn-sm" : "mse-btn-sm",
+        attr: { type: "button", title },
+      });
+      btn.disabled = opts.disabled ?? false;
+      btn.addEventListener("click", () => {
+        void this.plugin.openCustomExamMixer({ subjectKey: group.key, ...preset });
+      });
+    };
+    if (module.validCount > 0) {
+      addAction("Mixed exam", `Mixed exam across all sets of ${group.name}`, {}, { cta: true });
+      if (signal.weak > 0) {
+        addAction(
+          `Repeat mistakes (${signal.weak})`,
+          `Mixed exam from the ${signal.weak} question${signal.weak === 1 ? "" : "s"} whose latest attempt was wrong, partial, or guessed`,
+          { onlyMistakes: true },
+        );
+      }
+      const unpracticed = signal.total - signal.practiced;
+      addAction(
+        "Not practiced",
+        unpracticed > 0
+          ? `Mixed exam from the ${unpracticed} question${unpracticed === 1 ? "" : "s"} you haven't answered yet`
+          : "You have answered every question of this subject at least once",
+        { onlyUnpracticed: true },
+        { disabled: unpracticed <= 0 },
+      );
+    }
+
+    const expanded = filtering || this.expandedSubjects.has(group.key);
+    const setsToggle = actions.createEl("button", {
+      cls: "mse-btn-sm mse-dash-sets-toggle",
+      text: `Sets (${sets.length})`,
+      attr: { type: "button", "aria-expanded": String(expanded) },
+    });
+    setsToggle.toggleClass("is-open", expanded);
+
+    const setsEl = card.createDiv({ cls: "mse-dash-sets" });
+    setsEl.toggleClass("is-open", expanded);
+    for (const entry of sets) {
+      this.renderSetRow(setsEl, entry);
+    }
+
+    setsToggle.addEventListener("click", () => {
+      const open = !setsEl.hasClass("is-open");
+      setsEl.toggleClass("is-open", open);
+      setsToggle.toggleClass("is-open", open);
+      setsToggle.setAttribute("aria-expanded", String(open));
+      // Only remember choices made on the unfiltered list.
+      if (this.filterQuery.trim()) return;
+      if (open) this.expandedSubjects.add(group.key);
+      else this.expandedSubjects.delete(group.key);
+    });
+  }
+
+  private openExamDateModal(module: DashboardModule): void {
+    const overrides = this.plugin.settings.subjectExamDates ?? {};
+    const fromNote = pickExamDate(module.examCandidates, new Date());
+    const folderKey = normalizeSubjectFolder(module.group.folder);
+    new ExamDateModal(this.app, {
+      subjectName: module.group.name,
+      overrideDate: examDateOverride(module.group.folder, overrides),
+      noteDate: fromNote ? { date: fromNote.date, path: fromNote.path } : null,
+      onSubmit: (date) => {
+        void this.setExamDateOverride(folderKey, date);
+      },
+    }).open();
+  }
+
+  private async setExamDateOverride(folderKey: string, date: string | null): Promise<void> {
+    const rest = Object.entries(this.plugin.settings.subjectExamDates ?? {}).filter(
+      ([key]) => key !== folderKey,
+    );
+    this.plugin.settings.subjectExamDates = Object.fromEntries(
+      date === null ? rest : [...rest, [folderKey, date]],
+    );
+    await this.plugin.saveSettings();
+    await this.render();
+  }
+
+  /** One quiz set row inside a module card: Open / Start / Anki, or the fix prompt if invalid. */
+  private renderSetRow(parent: HTMLElement, entry: QuizFileEntry): void {
+    const card = parent.createDiv({ cls: "mse-hub-card" });
+    const info = card.createDiv({ cls: "mse-hub-card-info" });
+
+    if (entry.quiz) {
+      info.createDiv({ cls: "mse-hub-card-title", text: entry.quiz.title });
+
+      const metaRow = info.createDiv({ cls: "mse-hub-card-meta" });
+      const totalPts = entry.quiz.questions.reduce((sum, item) => sum + item.points, 0);
+      const countText = `${entry.quiz.questions.length} question${entry.quiz.questions.length === 1 ? "" : "s"}`;
+      const metaParts = [countText, `${formatNumber(totalPts)} pts`];
+      if (entry.quiz.timeMin !== null) {
+        metaParts.push(`${entry.quiz.timeMin} min`);
+      }
+      metaParts.push(
+        formatCoverage(
+          computeCoverage(
+            new Set(entry.quiz.questions.map((item) => item.questionId)),
+            this.practicedQuestionIds,
+          ),
+        ),
+      );
+      metaRow.createSpan({ cls: "mse-muted", text: metaParts.join(" · ") });
+
+      if (entry.quiz.tags.length > 0) {
+        const tagsWrap = metaRow.createSpan({ cls: "mse-picker-tags" });
+        for (const tag of entry.quiz.tags.slice(0, 5)) {
+          tagsWrap.createSpan({ cls: "mse-tag", text: tag });
+        }
+      }
+
+      const actions = card.createDiv({ cls: "mse-btn-row" });
+      const openBtn = actions.createEl("button", {
+        text: "Open",
+        cls: "mse-btn-sm",
+        attr: { title: "Open set note" },
+      });
+      openBtn.addEventListener("click", () => {
+        void this.app.workspace.getLeaf("tab").openFile(entry.file);
+      });
+
+      const hasOpenRun = this.inProgressQuizIds.has(entry.quiz.quizId);
+      const startBtn = actions.createEl("button", {
+        text: hasOpenRun ? "Continue" : "Start",
+        cls: "mod-cta mse-btn-sm",
         attr: {
-          type: "button",
-          title: "Archive subject: hide it from the hub and the exam mixer (files stay untouched)",
-          "aria-label": `Archive ${group.name}`,
+          title: hasOpenRun
+            ? "Continue your unfinished run of this set"
+            : "Start a timed run of this set",
         },
       });
-      setIcon(archiveBtn, "archive");
-      archiveBtn.addEventListener("click", (evt) => {
-        evt.preventDefault();
-        evt.stopPropagation();
-        void this.setSubjectArchived(group.folder, true);
+      startBtn.addEventListener("click", () => {
+        void this.plugin.startNewExamFromQuizFile(entry.file);
       });
-      if (validQuizzes.length > 0) {
-        const allPracticed = coverage.total > 0 && coverage.practiced === coverage.total;
-        addSubjectAction(
-          "Not practiced yet",
-          allPracticed
-            ? "You have answered every question of this subject at least once"
-            : `Mixed exam from the ${coverage.total - coverage.practiced} questions you haven't answered yet`,
-          { onlyUnpracticed: true },
-          allPracticed,
-        );
-        addSubjectAction(
-          "Mixed exam",
-          `Mixed exam across all sets of ${group.name}`,
-          {},
-        );
+
+      const ankiQuiz = entry.quiz;
+      if (this.plugin.isAnkiConnectAvailable()) {
+        const ankiBtn = actions.createEl("button", {
+          text: "Anki",
+          cls: "mse-btn-sm",
+          attr: { title: "Push set to Anki", "aria-label": "Push set to Anki" },
+        });
+        ankiBtn.addEventListener("click", () => {
+          ankiBtn.disabled = true;
+          void this.plugin.pushQuizToAnki(ankiQuiz).finally(() => {
+            ankiBtn.disabled = false;
+          });
+        });
       }
-      // Archive sits last, as a quiet icon button.
-      subjectActions.appendChild(archiveBtn);
+    } else {
+      card.addClass("mse-hub-card-error");
+      info.createDiv({ cls: "mse-hub-card-title", text: entry.file.basename });
+      info.createDiv({
+        cls: "mse-muted",
+        text: `${entry.errors.length} format error${entry.errors.length === 1 ? "" : "s"} · ${entry.errors[0]?.message ?? ""}`,
+      });
 
-      const cardsWrap = groupWrap.createDiv({ cls: "mse-hub-cards" });
-      for (const entry of items) {
-        const card = cardsWrap.createDiv({ cls: "mse-hub-card" });
-        const info = card.createDiv({ cls: "mse-hub-card-info" });
-
-        if (entry.quiz) {
-          info.createDiv({ cls: "mse-hub-card-title", text: entry.quiz.title });
-
-          const metaRow = info.createDiv({ cls: "mse-hub-card-meta" });
-          const totalPts = entry.quiz.questions.reduce((sum, item) => sum + item.points, 0);
-          const countText = `${entry.quiz.questions.length} question${entry.quiz.questions.length === 1 ? "" : "s"}`;
-          const metaParts = [countText, `${formatNumber(totalPts)} pts`];
-          if (entry.quiz.timeMin !== null) {
-            metaParts.push(`${entry.quiz.timeMin} min`);
-          }
-          metaParts.push(
-            formatCoverage(
-              computeCoverage(
-                new Set(entry.quiz.questions.map((item) => item.questionId)),
-                this.practicedQuestionIds,
-              ),
-            ),
-          );
-          metaRow.createSpan({ cls: "mse-muted", text: metaParts.join(" · ") });
-
-          if (entry.quiz.tags.length > 0) {
-            const tagsWrap = metaRow.createSpan({ cls: "mse-picker-tags" });
-            for (const tag of entry.quiz.tags.slice(0, 5)) {
-              tagsWrap.createSpan({ cls: "mse-tag", text: tag });
-            }
-          }
-
-          const actions = card.createDiv({ cls: "mse-btn-row" });
-          const openBtn = actions.createEl("button", {
-            text: "Open",
-            cls: "mse-btn-sm",
-            attr: { title: "Open set note" },
-          });
-          openBtn.addEventListener("click", () => {
-            void this.app.workspace.getLeaf("tab").openFile(entry.file);
-          });
-
-          const hasOpenRun = this.inProgressQuizIds.has(entry.quiz.quizId);
-          const startBtn = actions.createEl("button", {
-            text: hasOpenRun ? "Continue" : "Start",
-            cls: "mod-cta mse-btn-sm",
-            attr: {
-              title: hasOpenRun
-                ? "Continue your unfinished run of this set"
-                : "Start a timed run of this set",
-            },
-          });
-          startBtn.addEventListener("click", () => {
-            void this.plugin.startNewExamFromQuizFile(entry.file);
-          });
-
-          const ankiQuiz = entry.quiz;
-          if (this.plugin.isAnkiConnectAvailable()) {
-            const ankiBtn = actions.createEl("button", {
-              text: "Anki",
-              cls: "mse-btn-sm",
-              attr: { title: "Push set to Anki", "aria-label": "Push set to Anki" },
-            });
-            ankiBtn.addEventListener("click", () => {
-              ankiBtn.disabled = true;
-              void this.plugin.pushQuizToAnki(ankiQuiz).finally(() => {
-                ankiBtn.disabled = false;
-              });
-            });
-          }
-        } else {
-          card.addClass("mse-hub-card-error");
-          info.createDiv({ cls: "mse-hub-card-title", text: entry.file.basename });
-          info.createDiv({
-            cls: "mse-muted",
-            text: `${entry.errors.length} format error${entry.errors.length === 1 ? "" : "s"} · ${entry.errors[0]?.message ?? ""}`,
-          });
-
-          const actions = card.createDiv({ cls: "mse-btn-row" });
-          const fixBtn = actions.createEl("button", {
-            text: "Inspect / Fix",
-            cls: "mse-btn-sm",
-          });
-          fixBtn.addEventListener("click", () => {
-            const paths = this.plugin.vaultService.getStudyPaths();
-            new ValidationModal(
-              this.app,
-              "Quiz validation errors",
-              [{ filePath: entry.file.path, file: entry.file, errors: entry.errors }],
-              paths.formatFile,
-              (targetFile, line) => this.plugin.openNoteForEditing(targetFile, line),
-            ).open();
-          });
-        }
-      }
+      const actions = card.createDiv({ cls: "mse-btn-row" });
+      const fixBtn = actions.createEl("button", {
+        text: "Inspect / Fix",
+        cls: "mse-btn-sm",
+      });
+      fixBtn.addEventListener("click", () => {
+        const paths = this.plugin.vaultService.getStudyPaths();
+        new ValidationModal(
+          this.app,
+          "Quiz validation errors",
+          [{ filePath: entry.file.path, file: entry.file, errors: entry.errors }],
+          paths.formatFile,
+          (targetFile, line) => this.plugin.openNoteForEditing(targetFile, line),
+        ).open();
+      });
     }
   }
+}
+
+function percentText(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
+/** Multi-line pill tooltip: light, sub-scores with their weights, and why the light is capped. */
+function readinessTooltip(r: Readiness): string {
+  if (r.score === null) {
+    return "Not started: no mock exam answers or Anki stats yet";
+  }
+  const lines = [`${readinessLabel(r.light)} · readiness ${r.score}%`];
+  const both = r.exam !== null && r.anki !== null;
+  if (r.exam) {
+    const accuracy =
+      r.exam.accuracy === null ? "nothing graded yet" : `${percentText(r.exam.accuracy)} correct`;
+    lines.push(
+      `Mock exams ${Math.round(r.exam.score)}/100${both ? " (60%)" : ""}: ${percentText(r.exam.coverage)} practiced, ${accuracy}`,
+    );
+  }
+  if (r.anki) {
+    lines.push(
+      `Anki ${Math.round(r.anki.score)}/100${both ? " (40%)" : ""}: ${percentText(r.anki.seenShare)} of cards seen, ${percentText(r.anki.strugglingShare)} struggling${r.anki.stale ? " (report older than 14 days)" : ""}`,
+    );
+  }
+  if (r.capReason === "low-coverage") {
+    lines.push(
+      `Capped at yellow: practice at least ${percentText(GREEN_MIN_COVERAGE)} of the questions for green`,
+    );
+  } else if (r.capReason === "low-evidence") {
+    lines.push("Not red yet: too little practice to judge");
+  }
+  return lines.join("\n");
+}
+
+function countdownTooltip(info: ExamDateInfo, subjectName: string): string {
+  if (info.date === null) return `Set the exam date for ${subjectName}`;
+  const when = info.time ? `${info.date} ${info.time}` : info.date;
+  const source =
+    info.source === "override"
+      ? "set manually"
+      : `from "${(info.notePath ?? "").replace(/^.*\//, "").replace(/\.md$/i, "")}"`;
+  return `Exam on ${when} (${source}) · click to change`;
 }
 
 /** Badge colour for a score: green from 75 %, accent from 50 %, orange below (or unknown). */

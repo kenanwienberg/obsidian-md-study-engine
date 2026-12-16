@@ -8,3 +8,5 @@ export * from "./sessionIds";
 export * from "./subjects";
 export * from "./mistakes";
 export * from "./coverage";
+export * from "./examDates";
+export * from "./readiness";
