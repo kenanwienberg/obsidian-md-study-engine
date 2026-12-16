@@ -1,7 +1,7 @@
 {
   "id": "md-study-engine",
   "name": "Mockdown Exams",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "minAppVersion": "1.6.6",
   "description": "Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.",
   "author": "Kenan Wienberg",

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-md-study-engine",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.",
   "main": "main.js",
   "type": "module",
