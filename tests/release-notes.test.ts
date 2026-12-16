@@ -81,17 +81,46 @@ describe("release notes", () => {
     expect(notes).toContain("https://github.com/o/r/compare/0.2.6-beta.2...0.2.6-beta.3");
   });
 
-  it("uses the version's changelog section for a stable release", () => {
+  it("uses the curated changelog section for a stable release without raw PR dumps", () => {
     const notes = buildReleaseNotes({
       tag: "0.2.6",
       previous: "0.2.5",
       repo: "o/r",
       sha: "abcdef1234567",
       changelog: "## [Unreleased]\n\n## [0.2.6] - 2026-12-20\n\n- Shipped\n",
-      prs: [],
+      prs: [
+        {
+          number: 22,
+          title: "Interner deutscher PR-Titel",
+          body: "## Summary\nInternal notes that should not appear in stable release.",
+          url: "https://github.com/o/r/pull/22",
+        },
+      ],
     });
     expect(notes).toContain("**Stable release 0.2.6.**");
     expect(notes).toContain("## Changelog\n\n- Shipped");
     expect(notes).not.toContain("BRAT");
+    expect(notes).not.toContain("Interner deutscher PR-Titel");
+    expect(notes).not.toContain("Internal notes");
+  });
+
+  it("falls back to PR summaries for a stable release when no changelog section exists", () => {
+    const notes = buildReleaseNotes({
+      tag: "0.2.6",
+      previous: "0.2.5",
+      repo: "o/r",
+      sha: "abcdef1234567",
+      changelog: "# Changelog\n",
+      prs: [
+        {
+          number: 22,
+          title: "Fallback PR",
+          body: "## Summary\nIncluded because changelog is empty.",
+          url: "https://github.com/o/r/pull/22",
+        },
+      ],
+    });
+    expect(notes).toContain("## New since 0.2.5");
+    expect(notes).toContain("### Fallback PR");
   });
 });

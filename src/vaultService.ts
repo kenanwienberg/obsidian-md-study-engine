@@ -106,6 +106,8 @@ export class VaultService {
   private readonly sessionParseCache = new Map<string, CachedSessionParse>();
   /** Parsed review notes by path, keyed additionally by the session file they were validated against. */
   private readonly reviewParseCache = new Map<string, CachedReviewParse>();
+  /** Coalesces concurrent cold-cache scans (e.g. HubView's parallel queries) into a single pass. */
+  private inFlightSessionScan: Promise<SessionFileEntry[]> | null = null;
 
   constructor(
     app: App,
@@ -336,8 +338,22 @@ export class VaultService {
   /**
    * Every session note in the vault, parsed. Unchanged files come from an in-memory cache
    * (checked by mtime and size), so repeated calls only re-parse notes that were edited.
+   * Concurrent calls share the same in-flight scan.
    */
-  private async scanSessionFiles(): Promise<SessionFileEntry[]> {
+  private scanSessionFiles(): Promise<SessionFileEntry[]> {
+    if (this.inFlightSessionScan) {
+      return this.inFlightSessionScan;
+    }
+    const scan = this.runSessionScan().finally(() => {
+      if (this.inFlightSessionScan === scan) {
+        this.inFlightSessionScan = null;
+      }
+    });
+    this.inFlightSessionScan = scan;
+    return scan;
+  }
+
+  private async runSessionScan(): Promise<SessionFileEntry[]> {
     const results: SessionFileEntry[] = [];
     const seen = new Set<string>();
 
@@ -706,10 +722,6 @@ export class VaultService {
   }
 
   /**
-   * Abort an in-progress session: the file is deleted the way the user chose in Obsidian's
-   * "Deleted files" setting, without grading. Submitted sessions are kept.
-   */
-  /**
    * Delete a submitted result: the session note and, if found, its review note. Uses the user's
    * "Deleted files" preference. Afterwards its questions no longer count as practiced or as
    * mistakes, because both are derived from the session notes in the vault.
@@ -725,6 +737,10 @@ export class VaultService {
     await this.app.fileManager.trashFile(file);
   }
 
+  /**
+   * Abort an in-progress session: the file is deleted the way the user chose in Obsidian's
+   * "Deleted files" setting, without grading. Submitted sessions are kept.
+   */
   async trashInProgressSession(file: TFile): Promise<void> {
     const { session } = await this.loadSessionFile(file);
     if (!session || session.status !== "in_progress") {

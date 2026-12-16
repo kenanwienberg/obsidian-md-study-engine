@@ -761,7 +761,7 @@ export class HubView extends ItemView {
       });
       empty.createEl("p", {
         cls: "mse-muted",
-        text: "Click 'Initialize study folder & agent files' above (with the Quick Start Demo quiz checked) to try an exam right away, or copy the AI agent prompt to generate one from your notes.",
+        text: "Click 'Initialize agent files' above (with the Quick Start Demo quiz checked) to try an exam right away, or copy the AI agent prompt to generate one from your notes.",
       });
       return;
     }

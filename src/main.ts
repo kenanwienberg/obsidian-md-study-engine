@@ -260,9 +260,15 @@ export default class MdStudyEnginePlugin extends Plugin {
   }
 
   async openQuizPicker(): Promise<void> {
-    const entries = await this.vaultService.discoverAllQuizzes();
+    const archived = this.settings.archivedSubjectFolders;
+    const allEntries = await this.vaultService.discoverAllQuizzes();
+    const entries = allEntries.filter((e) => !isInArchivedSubject(e.file.path, archived));
     if (entries.length === 0) {
-      new Notice("No quiz notes found yet — opening Study Hub to get started.");
+      new Notice(
+        allEntries.length > 0
+          ? "All subjects are archived — restore one in the Study Hub."
+          : "No quiz notes found yet — opening Study Hub to get started.",
+      );
       await this.openHubView();
       return;
     }
@@ -420,6 +426,7 @@ export default class MdStudyEnginePlugin extends Plugin {
     try {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_EXAM)) {
         if (leaf.view instanceof ExamView && leaf.view.isShowingSession(entry.file.path)) {
+          await leaf.view.discardWithoutSaving();
           leaf.detach();
         }
       }

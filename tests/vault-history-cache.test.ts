@@ -126,6 +126,19 @@ describe("VaultService history cache", () => {
     expect(await service.discoverRecentSubmittedSessions(6, (s) => s.sessionId === SID)).toHaveLength(1);
   });
 
+  it("coalesces concurrent cold-cache session scans into a single vault pass", async () => {
+    const { service, reads } = makeVault(standardNotes());
+    const [inProgress, recent, practiced] = await Promise.all([
+      service.discoverInProgressSessions(),
+      service.discoverRecentSubmittedSessions(),
+      service.collectPracticedQuestionIds(),
+    ]);
+    expect(reads.cached).toBe(1);
+    expect(inProgress).toEqual([]);
+    expect(recent).toHaveLength(1);
+    expect([...practiced].sort()).toEqual(["web-sec-01-001", "web-sec-01-002"]);
+  });
+
   it("deletes a result together with its review; it no longer counts as practiced", async () => {
     const { service, trashed } = makeVault(standardNotes());
     const [entry] = await service.discoverRecentSubmittedSessions(1);

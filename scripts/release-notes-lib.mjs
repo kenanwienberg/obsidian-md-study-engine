@@ -145,22 +145,29 @@ export function buildReleaseNotes({ tag, previous, repo, sha, changelog, prs }) 
   }
   out.push("", `Built from commit [\`${sha.slice(0, 7)}\`](https://github.com/${repo}/commit/${sha}).`);
 
-  out.push("", previous ? `## New since ${previous}` : "## Changes in this release", "");
-  if (prs.length === 0) {
-    out.push("No merged pull requests since the previous release (direct pushes only, see the commit comparison below).");
-  } else {
-    for (const pr of prs) {
-      out.push(`### ${pr.title} ([#${pr.number}](${pr.url}))`, "");
-      const summary = prSummary(pr.body);
-      out.push(summary || "_No description._", "");
-    }
-  }
-
   const section = pre
     ? changelogSection(changelog, "Unreleased")
     : changelogSection(changelog, tag) ?? changelogSection(changelog, "Unreleased");
-  if (section) {
-    if (pre) {
+
+  // Stable releases use the curated CHANGELOG section directly so raw/internal PR notes
+  // do not leak into public release descriptions or duplicate the changelog.
+  if (!pre && section) {
+    out.push("", "## Changelog", "", section);
+  } else {
+    out.push("", previous ? `## New since ${previous}` : "## Changes in this release", "");
+    if (prs.length === 0) {
+      out.push(
+        "No merged pull requests since the previous release (direct pushes only, see the commit comparison below).",
+      );
+    } else {
+      for (const pr of prs) {
+        out.push(`### ${pr.title} ([#${pr.number}](${pr.url}))`, "");
+        const summary = prSummary(pr.body);
+        out.push(summary || "_No description._", "");
+      }
+    }
+
+    if (section) {
       out.push(
         "",
         `<details><summary><b>All changes planned for ${base}</b> (CHANGELOG, everything since the last stable release)</summary>`,
@@ -169,8 +176,6 @@ export function buildReleaseNotes({ tag, previous, repo, sha, changelog, prs }) 
         "",
         "</details>",
       );
-    } else {
-      out.push("", "## Changelog", "", section);
     }
   }
 

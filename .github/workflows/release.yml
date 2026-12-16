@@ -62,11 +62,21 @@ jobs:
       # Sets RELEASE_VERSION for all later steps. Releases created by this workflow
       # use GITHUB_TOKEN, and tags created that way never trigger another workflow
       # run, so an auto beta cannot cause a release loop.
+      # When a PR bumps manifest.json to a new stable version that has not been
+      # tagged yet, skip auto-beta so merging a release PR never creates an empty
+      # phantom pre-release for the following patch version.
       - name: Resolve release version
+        id: resolve
         run: |
           if [ -n "${REQUESTED_VERSION}" ]; then
             VERSION="${REQUESTED_VERSION}"
           else
+            MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
+            if ! git ls-remote --exit-code --tags origin "refs/tags/${MANIFEST_VERSION}" >/dev/null 2>&1; then
+              echo "Skipping auto-beta: manifest.json version '${MANIFEST_VERSION}' has not been released yet."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             # Push to main: next patch after the stable manifest.json version
             # (0.2.5 -> 0.2.6), then the next free beta number for it.
             BASE=$(node -p "const v=require('./manifest.json').version.split('-')[0].split('.').map(Number); v[2]++; v.join('.')")
@@ -77,10 +87,11 @@ jobs:
             VERSION="${BASE}-beta.$(( ${LAST:-0} + 1 ))"
           fi
           echo "Release version: ${VERSION}"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "RELEASE_VERSION=${VERSION}" >> "$GITHUB_ENV"
 
       - name: Validate manual run
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.resolve.outputs.skip != 'true' && github.event_name == 'workflow_dispatch'
         run: |
           if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
             echo "Error: run this workflow on main (it ran on ${GITHUB_REF})."
@@ -98,6 +109,7 @@ jobs:
 
       - name: Determine release type
         id: release_type
+        if: steps.resolve.outputs.skip != 'true'
         run: |
           if [[ "${RELEASE_VERSION}" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -106,7 +118,7 @@ jobs:
           fi
 
       - name: Verify tag matches manifest.json version
-        if: steps.release_type.outputs.prerelease == 'false'
+        if: steps.resolve.outputs.skip != 'true' && steps.release_type.outputs.prerelease == 'false'
         run: |
           MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
           if [ "${RELEASE_VERSION}" != "${MANIFEST_VERSION}" ]; then
@@ -115,7 +127,7 @@ jobs:
           fi
 
       - name: Verify pre-release tag is newer than manifest.json version
-        if: steps.release_type.outputs.prerelease == 'true'
+        if: steps.resolve.outputs.skip != 'true' && steps.release_type.outputs.prerelease == 'true'
         run: |
           node -e '
             const tag = process.env.RELEASE_VERSION;
@@ -130,21 +142,29 @@ jobs:
           '
 
       - name: Check manifest and versions.json
+        if: steps.resolve.outputs.skip != 'true'
         run: npm run check:versions
 
       - name: Lint
+        if: steps.resolve.outputs.skip != 'true'
         run: npm run lint
 
+      - name: Typecheck against oldest supported Obsidian API
+        if: steps.resolve.outputs.skip != 'true'
+        run: npm run typecheck:minapp
+
       - name: Test
+        if: steps.resolve.outputs.skip != 'true'
         run: npm test
 
       - name: Build production bundle
+        if: steps.resolve.outputs.skip != 'true'
         run: npm run build
 
       # BRAT and Obsidian read the version from the released manifest.json asset.
       # The manifest.json on the default branch keeps the last stable version.
       - name: Stamp pre-release version into released manifest.json
-        if: steps.release_type.outputs.prerelease == 'true'
+        if: steps.resolve.outputs.skip != 'true' && steps.release_type.outputs.prerelease == 'true'
         run: |
           node -e '
             const fs = require("fs");
@@ -157,6 +177,7 @@ jobs:
       # Signed build provenance so users and the community directory can verify that the
       # release assets were built from this repository (checked by the Obsidian review).
       - name: Attest build provenance of release assets
+        if: steps.resolve.outputs.skip != 'true'
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
@@ -167,11 +188,13 @@ jobs:
       # Description: what's new since the previous tag (merged PRs with their summary),
       # plus the matching CHANGELOG section.
       - name: Write release description
+        if: steps.resolve.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-notes.mjs --tag "${RELEASE_VERSION}" --sha "${GITHUB_SHA}" --out "${RUNNER_TEMP}/release-notes.md"
 
       - name: Create GitHub release
+        if: steps.resolve.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_VERSION }}

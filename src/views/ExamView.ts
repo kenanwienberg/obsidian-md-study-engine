@@ -71,6 +71,20 @@ function isAnswerFilled(answer: Answer): boolean {
   return answer.answerText !== null && answer.answerText.trim() !== "";
 }
 
+/** Summary header badge class for a percentage score: green >= 75%, accent >= 50%, red < 50%. */
+export function summaryScoreBadgeClass(percent: number | null): string {
+  if (percent === null) {
+    return "mse-badge mse-badge-accent mse-badge-lg";
+  }
+  if (percent >= 75) {
+    return "mse-badge mse-badge-ok mse-badge-lg";
+  }
+  if (percent >= 50) {
+    return "mse-badge mse-badge-accent mse-badge-lg";
+  }
+  return "mse-badge mse-badge-err mse-badge-lg";
+}
+
 export class ExamView extends ItemView {
   private readonly plugin: MdStudyEnginePlugin;
 
@@ -151,7 +165,7 @@ export class ExamView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    this.registerDomEvent(activeDocument, "keydown", (evt: KeyboardEvent) => {
+    this.registerDomEvent(this.containerEl.doc, "keydown", (evt: KeyboardEvent) => {
       this.handleKeydown(evt);
     });
 
@@ -183,7 +197,12 @@ export class ExamView extends ItemView {
       window.clearTimeout(this.reviewRefreshTimerId);
       this.reviewRefreshTimerId = null;
     }
-    await this.flushSave("auto");
+    if (this.session?.status === "in_progress") {
+      await this.flushSave("auto");
+    } else if (this.autosaveTimerId !== null) {
+      window.clearTimeout(this.autosaveTimerId);
+      this.autosaveTimerId = null;
+    }
     this.resetRenderComponent();
   }
 
@@ -251,8 +270,8 @@ export class ExamView extends ItemView {
 
   /** Load a session file (and optional source quiz file) into this ExamView. */
   async loadSessionByPath(sessionPath: string, quizPath: string | null = null): Promise<void> {
-    // Persist any previous dirty session before switching
-    if (this.session && this.sessionFile && this.dirty) {
+    // Persist any previous dirty in-progress session before switching
+    if (this.session && this.session.status === "in_progress" && this.sessionFile && this.dirty) {
       await this.flushSave("auto");
     }
     this.stopTimer();
@@ -902,9 +921,10 @@ export class ExamView extends ItemView {
   /**
    * Write the in-memory session to its note. Autosaves never overwrite a note that was changed
    * outside this view since it was loaded or last saved (sync, an agent, the raw editor); an
-   * explicit save or submit ("manual") does. Resolves to true only when the note was written.
+   * explicit save ("manual") or submit ("submit") does. Resolves to true only when the note was
+   * written.
    */
-  private flushSave(trigger: "auto" | "manual"): Promise<boolean> {
+  private flushSave(trigger: "auto" | "manual" | "submit"): Promise<boolean> {
     if (this.autosaveTimerId !== null) {
       window.clearTimeout(this.autosaveTimerId);
       this.autosaveTimerId = null;
@@ -925,7 +945,7 @@ export class ExamView extends ItemView {
       try {
         const result = await this.plugin.vaultService.saveSessionFile(targetFile, sessionRef, {
           expectedContent: this.knownContent.get(targetFile) ?? null,
-          force: trigger === "manual",
+          force: trigger !== "auto",
         });
         if (!result.saved) {
           this.dirty = this.dirty || hadUnsavedAnswers;
@@ -1010,7 +1030,7 @@ export class ExamView extends ItemView {
     this.session.status = "submitted";
     this.session.submittedAt = formatLocalIsoTimestamp(new Date());
 
-    const saved = await this.flushSave("manual");
+    const saved = await this.flushSave("submit");
     if (!saved) {
       // Keep the run open: the note on disk is still in progress, so the view must be too.
       this.session = beforeSubmit;
@@ -1102,14 +1122,7 @@ export class ExamView extends ItemView {
 
     if (review) {
       const pctStr = score.percent !== null ? ` (${score.percent}%)` : "";
-      const badgeCls =
-        score.percent === null
-          ? "mse-badge mse-badge-accent mse-badge-lg"
-          : score.percent >= 75
-            ? "mse-badge mse-badge-ok mse-badge-lg"
-            : score.percent >= 50
-              ? "mse-badge mse-badge-accent mse-badge-lg"
-              : "mse-badge mse-badge-err mse-badge-lg";
+      const badgeCls = summaryScoreBadgeClass(score.percent);
       const label = score.isFullyGraded
         ? `Reviewed: ${formatNumber(score.earnedPoints)} / ${formatNumber(score.maxPoints)} pts${pctStr}`
         : `Partially reviewed: ${formatNumber(score.earnedPoints)} / ${formatNumber(score.gradedMaxPoints)} graded pts`;
@@ -1117,7 +1130,7 @@ export class ExamView extends ItemView {
     } else if (!needsAgentGrading && mcAnswers.length > 0) {
       const pct = Math.round((score.mcCorrect / score.mcTotal) * 100);
       header.createSpan({
-        cls: "mse-badge mse-badge-ok mse-badge-lg",
+        cls: summaryScoreBadgeClass(pct),
         text: `MC Score: ${score.mcCorrect} / ${score.mcTotal} (${pct}%)`,
       });
     } else {

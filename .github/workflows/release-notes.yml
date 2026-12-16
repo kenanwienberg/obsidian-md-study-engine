@@ -1,15 +1,9 @@
 name: Refresh pre-release descriptions
 
-# Rewrites the description of existing pre-releases with scripts/release-notes.mjs.
-# Runs when the description format changes on main, or by hand from the Actions tab.
+# Rewrites the description of existing pre-releases with scripts/release-notes.mjs
+# when started manually from the Actions tab.
 # Only pre-releases are touched; stable releases such as 0.2.5 are never edited.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/release-notes.mjs"
-      - "scripts/release-notes-lib.mjs"
-      - ".github/workflows/release-notes.yml"
   workflow_dispatch:
     inputs:
       tags:
