@@ -508,6 +508,55 @@ describe("HubView dashboard", () => {
     expect(chem.classList.contains("is-green")).toBe(true);
     expect(chem.querySelector(".mse-chip.is-anki")?.textContent).toBe("Anki: 8 strong · 2 learning");
   });
+
+  it("shows modules that only have an exam_date note even before any quiz sets exist", async () => {
+    const { root } = await renderHub({
+      hasFormatMd: true,
+      hasAgentsMd: true,
+      quizCount: 0,
+      entries: [setEntry("Semester 4/Wirtschaftsrecht/quizzes/wr-1.md", "WR 1", ["wr-1"])],
+      frontmatter: {
+        "Semester 4/Wirtschaftsrecht/Klausur Wirtschaftsrecht.md": { exam_date: isoInDays(20) },
+        "Semester 4/VWL 2/Klausur VWL 2.md": { exam_date: isoInDays(10), exam_time: "09:00–11:00" },
+        "Semester 4/Kundenorientierung/Klausur Kundenorientierung.md": { exam_date: isoInDays(30) },
+      },
+    });
+
+    const titles = Array.from(root.querySelectorAll<HTMLElement>(".mse-dash-title")).map(
+      (el) => el.textContent,
+    );
+    expect(titles).toEqual(["VWL 2", "Wirtschaftsrecht", "Kundenorientierung"]);
+
+    const vwl = byTitle(root, "VWL 2");
+    expect(vwl.classList.contains("is-none")).toBe(true);
+    expect(vwl.querySelector(".mse-countdown")?.textContent).toBe("10d left");
+    expect(vwl.querySelector(".mse-chip")?.textContent).toBe("No sets yet");
+    expect(vwl.querySelector(".mse-dash-sets-toggle")).toBeNull();
+    expect(
+      Array.from(vwl.querySelectorAll("button")).some((b) => b.textContent === "Open exam note"),
+    ).toBe(true);
+  });
+
+  it("archives and filters exam-date-only modules cleanly", async () => {
+    const { root } = await renderHub({
+      hasFormatMd: true,
+      hasAgentsMd: true,
+      quizCount: 0,
+      entries: [],
+      archived: ["Semester 4/Kundenorientierung"],
+      frontmatter: {
+        "Semester 4/VWL 2/Klausur VWL 2.md": { exam_date: isoInDays(10) },
+        "Semester 4/Kundenorientierung/Klausur Kundenorientierung.md": { exam_date: isoInDays(30) },
+      },
+    });
+
+    const titles = Array.from(root.querySelectorAll<HTMLElement>(".mse-dash-title")).map(
+      (el) => el.textContent,
+    );
+    expect(titles).toEqual(["VWL 2"]);
+    const archiveSummary = root.querySelector("details.mse-hub-archive summary")?.textContent;
+    expect(archiveSummary).toBe("Archived (1)");
+  });
 });
 
 function result(sessionId: string, mcCorrect: number, mcTotal: number) {

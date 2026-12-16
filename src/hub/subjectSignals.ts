@@ -84,6 +84,39 @@ export function collectExamDateCandidates(
   return collectExamDateCandidatesBySubject(app, [folder]).get(normalizeSubjectFolder(folder)) ?? [];
 }
 
+/**
+ * Discover subject folders that have a note with a valid `exam_date` frontmatter field, even when
+ * they do not contain any quiz sets yet. Notes already covered by one of `existingFolders` (exact
+ * folder or nested inside a non-root existing folder) are skipped so no duplicate subfolder cards
+ * are created.
+ */
+export function discoverExamDateSubjectFolders(
+  app: SubjectSignalSource,
+  existingFolders: readonly string[] = [],
+): string[] {
+  const covered = [...new Set(existingFolders.map(normalizeSubjectFolder))];
+  const discovered = new Set<string>();
+
+  for (const file of app.vault.getMarkdownFiles()) {
+    if (file.name === ANKI_STATS_FILE) continue;
+    const normPath = normalizeSubjectFolder(file.path);
+    const slashIdx = normPath.lastIndexOf("/");
+    const dir = slashIdx === -1 ? "" : normPath.slice(0, slashIdx);
+    if (dir && dir.split("/").some((segment) => SKIPPED_DIRS.has(segment.toLowerCase()))) {
+      continue;
+    }
+    if (covered.some((f) => isInside(normPath, f))) {
+      continue;
+    }
+
+    const fm: Record<string, unknown> | undefined = app.metadataCache.getFileCache(file)?.frontmatter;
+    if (parseExamDate(fm?.["exam_date"]) === null) continue;
+    discovered.add(dir);
+  }
+
+  return [...discovered].sort();
+}
+
 function toCount(value: unknown): number | null {
   const n = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : NaN;
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;

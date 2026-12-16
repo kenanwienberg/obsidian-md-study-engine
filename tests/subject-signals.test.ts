@@ -6,6 +6,7 @@ import {
   ankiStatsPathsFor,
   collectExamDateCandidates,
   collectExamDateCandidatesBySubject,
+  discoverExamDateSubjectFolders,
   readAnkiSnapshot,
 } from "../src/hub/subjectSignals";
 
@@ -86,6 +87,11 @@ describe("collectExamDateCandidatesBySubject", () => {
   it("returns empty lists for subjects without dates", () => {
     expect(collectExamDateCandidates(app, "Nowhere")).toEqual([]);
     expect(collectExamDateCandidatesBySubject(app, []).size).toBe(0);
+  });
+
+  it("discovers exam-date-only subject folders while skipping already-covered and plugin folders", () => {
+    const discovered = discoverExamDateSubjectFolders(app, ["Wirtschaftsrecht", "Fall 2026"]);
+    expect(discovered).toEqual(["", "Other"]);
   });
 });
 

@@ -116,10 +116,13 @@ export interface SubjectGroup<T> {
 /**
  * Group items (anything that carries a quiz) by subject, groups sorted by name.
  * Items inside a group follow `compareQuizDisplayOrder` (lecture number first).
+ * Optional `extraFolders` are included as empty subject groups when not already present,
+ * using the same name and duplicate-disambiguation rules.
  */
 export function groupBySubject<T>(
   items: readonly T[],
   getQuiz: (item: T) => Pick<Quiz, "path" | "title">,
+  extraFolders: readonly string[] = [],
 ): SubjectGroup<T>[] {
   const collator = new Intl.Collator(undefined, {
     numeric: true,
@@ -135,6 +138,20 @@ export function groupBySubject<T>(
     } else {
       groups.set(info.key, { info, items: [item] });
     }
+  }
+
+  for (const rawFolder of extraFolders) {
+    const folder = normalizeSubjectFolder(rawFolder);
+    const key = `folder:${folder}`;
+    if (groups.has(key)) continue;
+    groups.set(key, {
+      info: {
+        key,
+        name: folder ? lastSegment(folder) : ROOT_SUBJECT_NAME,
+        folder,
+      },
+      items: [],
+    });
   }
 
   const nameCounts = new Map<string, number>();

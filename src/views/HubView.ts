@@ -26,7 +26,11 @@ import {
   resolveExamDate,
   type SubjectGroup,
 } from "../formats";
-import { collectExamDateCandidatesBySubject, readAnkiSnapshot } from "../hub/subjectSignals";
+import {
+  collectExamDateCandidatesBySubject,
+  discoverExamDateSubjectFolders,
+  readAnkiSnapshot,
+} from "../hub/subjectSignals";
 import type MdStudyEnginePlugin from "../main";
 import { buildAnkiExportPrompt, buildFirstQuizPrompt } from "../templates/agentFiles";
 import type {
@@ -870,12 +874,28 @@ export class HubView extends ItemView {
   private renderArchivedSection(): void {
     if (!this.quizListEl) return;
     const archived = this.plugin.settings.archivedSubjectFolders;
+    const archivedSet = new Set(archived.map(normalizeSubjectFolder));
     const archivedEntries = this.allQuizzes.filter((e) => isInArchivedSubject(e.file.path, archived));
-    if (archivedEntries.length === 0) return;
-    const groups = groupBySubject(archivedEntries, (entry) => ({
+    const quizGroups = groupBySubject(archivedEntries, (entry) => ({
       title: entry.quiz?.title ?? entry.file.basename,
       path: entry.file.path,
     }));
+    const archivedExamOnlyFolders = discoverExamDateSubjectFolders(
+      this.app,
+      quizGroups.map((g) => g.folder),
+    ).filter((folder) => archivedSet.has(folder));
+    if (archivedEntries.length === 0 && archivedExamOnlyFolders.length === 0) return;
+    const groups =
+      archivedExamOnlyFolders.length > 0
+        ? groupBySubject(
+            archivedEntries,
+            (entry) => ({
+              title: entry.quiz?.title ?? entry.file.basename,
+              path: entry.file.path,
+            }),
+            archivedExamOnlyFolders,
+          )
+        : quizGroups;
 
     const section = this.quizListEl.createEl("details", { cls: "mse-hub-archive" });
     section.createEl("summary", {
@@ -919,7 +939,7 @@ export class HubView extends ItemView {
       return;
     }
 
-    if (this.allQuizzes.length === 0) {
+    if (this.allQuizzes.length === 0 && this.dashboardModules.length === 0) {
       const empty = this.quizListEl.createDiv({ cls: "mse-hub-empty" });
       empty.createEl("p", {
         text: "No sets (`exam: quiz` notes) found in this vault yet.",
@@ -957,8 +977,13 @@ export class HubView extends ItemView {
     // Readiness and exam dates always use the whole module; the filter only narrows which cards
     // and sets are shown. While filtering, every card with matches shows its sets expanded.
     const visible = this.dashboardModules.flatMap((module) => {
+      if (!q) return [{ module, sets: module.group.items }];
       const sets = module.group.items.filter(matches);
-      return sets.length > 0 ? [{ module, sets }] : [];
+      if (sets.length > 0) return [{ module, sets }];
+      const moduleHaystack = [module.name, module.folder, module.examDate.date ?? ""]
+        .join(" ")
+        .toLowerCase();
+      return moduleHaystack.includes(q) ? [{ module, sets: module.group.items }] : [];
     });
 
     if (visible.length === 0) {
@@ -977,10 +1002,27 @@ export class HubView extends ItemView {
 
   /** Readiness, exam date and Anki signals for every active module, sorted for display. */
   private buildDashboardModules(): DashboardModule[] {
-    const groups = groupBySubject(this.activeQuizzes(), (entry) => ({
+    const activeQuizzes = this.activeQuizzes();
+    const archivedFolders = this.plugin.settings.archivedSubjectFolders.map(normalizeSubjectFolder);
+    const quizGroups = groupBySubject(activeQuizzes, (entry) => ({
       title: entry.quiz?.title ?? entry.file.basename,
       path: entry.file.path,
     }));
+    const examOnlyFolders = discoverExamDateSubjectFolders(this.app, [
+      ...quizGroups.map((g) => g.folder),
+      ...archivedFolders,
+    ]);
+    const groups =
+      examOnlyFolders.length > 0
+        ? groupBySubject(
+            activeQuizzes,
+            (entry) => ({
+              title: entry.quiz?.title ?? entry.file.basename,
+              path: entry.file.path,
+            }),
+            examOnlyFolders,
+          )
+        : quizGroups;
     const now = new Date();
     const overrides = this.plugin.settings.subjectExamDates ?? {};
     const studyFolder = this.plugin.vaultService.getStudyPaths().studyFolder;
@@ -1086,7 +1128,10 @@ export class HubView extends ItemView {
     if (readiness.chips.length === 0) {
       signals.createSpan({
         cls: "mse-chip",
-        text: `${signal.total} question${signal.total === 1 ? "" : "s"} · not practiced yet`,
+        text:
+          group.items.length === 0
+            ? "No sets yet"
+            : `${signal.total} question${signal.total === 1 ? "" : "s"} · not practiced yet`,
       });
     }
     const brokenCount = group.items.length - module.validCount;
@@ -1135,30 +1180,47 @@ export class HubView extends ItemView {
       );
     }
 
-    const expanded = filtering || this.expandedSubjects.has(group.key);
-    const setsToggle = actions.createEl("button", {
-      cls: "mse-btn-sm mse-dash-sets-toggle",
-      text: `Sets (${sets.length})`,
-      attr: { type: "button", "aria-expanded": String(expanded) },
-    });
-    setsToggle.toggleClass("is-open", expanded);
-
-    const setsEl = card.createDiv({ cls: "mse-dash-sets" });
-    setsEl.toggleClass("is-open", expanded);
-    for (const entry of sets) {
-      this.renderSetRow(setsEl, entry);
+    if (group.items.length === 0 && examDate.notePath) {
+      const notePath = examDate.notePath;
+      const openNoteBtn = actions.createEl("button", {
+        text: "Open exam note",
+        cls: "mse-btn-sm",
+        attr: { type: "button", title: `Open ${notePath}` },
+      });
+      openNoteBtn.addEventListener("click", () => {
+        const file = this.app.vault.getAbstractFileByPath(notePath);
+        if (file instanceof TFile) {
+          void this.app.workspace.getLeaf("tab").openFile(file);
+        }
+      });
     }
 
-    setsToggle.addEventListener("click", () => {
-      const open = !setsEl.hasClass("is-open");
-      setsEl.toggleClass("is-open", open);
-      setsToggle.toggleClass("is-open", open);
-      setsToggle.setAttribute("aria-expanded", String(open));
-      // Only remember choices made on the unfiltered list.
-      if (this.filterQuery.trim()) return;
-      if (open) this.expandedSubjects.add(group.key);
-      else this.expandedSubjects.delete(group.key);
-    });
+    if (group.items.length > 0) {
+      const expanded = filtering || this.expandedSubjects.has(group.key);
+      const setsToggle = actions.createEl("button", {
+        cls: "mse-btn-sm mse-dash-sets-toggle",
+        text: `Sets (${sets.length})`,
+        attr: { type: "button", "aria-expanded": String(expanded) },
+      });
+      setsToggle.toggleClass("is-open", expanded);
+
+      const setsEl = card.createDiv({ cls: "mse-dash-sets" });
+      setsEl.toggleClass("is-open", expanded);
+      for (const entry of sets) {
+        this.renderSetRow(setsEl, entry);
+      }
+
+      setsToggle.addEventListener("click", () => {
+        const open = !setsEl.hasClass("is-open");
+        setsEl.toggleClass("is-open", open);
+        setsToggle.toggleClass("is-open", open);
+        setsToggle.setAttribute("aria-expanded", String(open));
+        // Only remember choices made on the unfiltered list.
+        if (this.filterQuery.trim()) return;
+        if (open) this.expandedSubjects.add(group.key);
+        else this.expandedSubjects.delete(group.key);
+      });
+    }
   }
 
   private openExamDateModal(module: DashboardModule): void {
