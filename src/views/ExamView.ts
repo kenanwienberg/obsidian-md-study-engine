@@ -193,7 +193,6 @@ export class ExamView extends ItemView {
       item
         .setTitle("Abort exam (deletes this session)")
         .setIcon("x")
-        .setWarning(true)
         .onClick(() => {
           this.plugin.confirmAbortSession(file, session.quizTitle);
         }),
