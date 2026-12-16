@@ -367,7 +367,11 @@ export default class MdStudyEnginePlugin extends Plugin {
     await this.pushItemsToAnki(items, `"${subjectName}"`);
   }
 
-  async pushItemsToAnki(items: AnkiPushItem[], label: string): Promise<void> {
+  async pushItemsToAnki(
+    items: AnkiPushItem[],
+    label: string,
+    extra: { markDueToday?: boolean } = {},
+  ): Promise<void> {
     if (items.length === 0) {
       new Notice("Nothing to push to Anki.");
       return;
@@ -378,6 +382,7 @@ export default class MdStudyEnginePlugin extends Plugin {
       const result = await pushToAnki(client, items, {
         rootDeck: this.settings.ankiRootDeck,
         autoSync: this.settings.ankiAutoSync,
+        markDueToday: extra.markDueToday ?? false,
       });
       progress.hide();
       new Notice(formatAnkiPushSummary(label, result), 8000);

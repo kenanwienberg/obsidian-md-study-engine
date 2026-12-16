@@ -8,7 +8,9 @@ import {
 } from "../src/anki/ankiFormat";
 import {
   AnkiConnectClient,
+  ANKI_MISTAKE_TAG,
   AnkiConnectError,
+  formatAnkiPushSummary,
   pushToAnki,
   testAnkiConnection,
 } from "../src/anki/ankiConnect";
@@ -259,6 +261,55 @@ describe("AnkiConnect client", () => {
     expect(calls.filter((c) => c.action === "createDeck")).toHaveLength(2);
     expect(result.decks).toHaveLength(2);
     expect(result.added).toBe(2);
+  });
+
+  it("makes pushed mistakes due today and tags them, even when the notes were unchanged", async () => {
+    const card = buildAnkiCard(sorting, q({ questionId: "Q1", solutionMd: "S" }));
+    const calls = installAnki({
+      ...base,
+      findNotes: () => [42],
+      notesInfo: () => [
+        { noteId: 42, modelName: "Mockdown Exams", tags: [...card.tags], fields: { Front: { value: card.frontHtml }, Back: { value: card.backHtml } }, cards: [7] },
+      ],
+      cardsInfo: () => [{ cardId: 7, deckName: buildAnkiDeckName("", "Math", "Sorting") }],
+      addNote: () => 99,
+      findCards: (p) => {
+        expect(p["query"]).toBe("nid:99,42");
+        return [7, 100];
+      },
+    });
+    const result = await pushToAnki(new AnkiConnectClient(url), [item("Q2"), item("Q1")], {
+      ...opts,
+      markDueToday: true,
+    });
+    expect(result).toMatchObject({ added: 1, unchanged: 1, dueToday: 2, dueError: null });
+    expect(calls.find((c) => c.action === "addTags")!.params).toEqual({ notes: [99, 42], tags: ANKI_MISTAKE_TAG });
+    expect(calls.find((c) => c.action === "setDueDate")!.params).toEqual({ cards: [7, 100], days: "0" });
+    expect(formatAnkiPushSummary("your mistakes", result)).toContain("2 cards are due today");
+  });
+
+  it("does not reschedule anything on a normal set push", async () => {
+    const calls = installAnki({ ...base, findNotes: () => [], addNote: () => 99 });
+    const result = await pushToAnki(new AnkiConnectClient(url), [item("Q1")], opts);
+    expect(calls.map((c) => c.action)).not.toContain("setDueDate");
+    expect(result.dueToday).toBe(0);
+  });
+
+  it("reports an AnkiConnect without setDueDate instead of failing the push", async () => {
+    installAnki({
+      ...base,
+      findNotes: () => [],
+      addNote: () => 99,
+      findCards: () => [100],
+      setDueDate: () => {
+        throw new Error("unsupported action");
+      },
+    });
+    const result = await pushToAnki(new AnkiConnectClient(url), [item("Q1")], { ...opts, markDueToday: true });
+    expect(result.added).toBe(1);
+    expect(result.dueToday).toBe(0);
+    expect(result.dueError).toContain("unsupported action");
+    expect(formatAnkiPushSummary("your mistakes", result)).toContain("Could not make the cards due today");
   });
 
   it("survives a failing sync", async () => {

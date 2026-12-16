@@ -433,7 +433,10 @@ export class ExamView extends ItemView {
     const btn = row.createEl("button", {
       text: `Push mistakes to Anki (${count})`,
       cls: "mse-btn-sm",
-      attr: { title: "Push missed, partial and unsure questions to Anki as flashcards" },
+      attr: {
+        title:
+          "Push missed, partial and unsure questions to Anki and make them due today (tag mse-mistake)",
+      },
     });
     btn.addEventListener("click", () => {
       btn.disabled = true;
@@ -441,7 +444,7 @@ export class ExamView extends ItemView {
         const entries = await this.plugin.vaultService.discoverAllQuizzes();
         const quizzes = entries.flatMap((e) => (e.quiz ? [e.quiz] : []));
         const items = collectMistakeAnkiItems(session, review, this.sourceQuestionsById, quizzes);
-        await this.plugin.pushItemsToAnki(items, "your mistakes");
+        await this.plugin.pushItemsToAnki(items, "your mistakes", { markDueToday: true });
       })().finally(() => {
         btn.disabled = false;
       });
