@@ -1,6 +1,6 @@
 {
   "name": "obsidian-md-study-engine",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Turn lecture notes into mock exams graded by your AI agent. Track exam countdowns and readiness per subject, drill weak topics, and sync flashcards with Anki.",
   "main": "main.js",
   "type": "module",
