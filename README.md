@@ -2,7 +2,7 @@
 
 **[Install from the Obsidian Community Directory →](https://community.obsidian.md/plugins/md-study-engine)**
 
-Turn your lecture notes into realistic mock exams for the last weeks before a test. Your own AI agent (Claude Code, Codex, Cursor, …) writes the exam sets as plain Markdown and grades your free-text answers. Obsidian gives you a distraction-free exam view with a timer, autosave and spoiler protection. No accounts, no API keys, no network: just Markdown files in your vault.
+Turn your lecture notes into realistic mock exams for the last weeks before a test. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as plain Markdown and grades your free-text answers. Obsidian gives you a Student Dashboard with readiness rings and exam countdowns, a distraction-free exam view with a timer and spoiler protection, and optional two-way AnkiConnect sync. No accounts, no API keys, no external servers: just Markdown files in your vault.
 
 *Formerly MD Study Engine. The plugin ID and the `md-study-engine` folder in your vault stay the same.*
 
@@ -13,7 +13,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 ## Features
 
 **Exams**
-- **Distraction-free exam view:** questions rendered natively by Obsidian (LaTeX, Mermaid, code, tables, callouts, `[[links]]`), countdown with overtime, question navigator, `Cmd/Ctrl+S` and `1–9` shortcuts, autosave into a session note.
+- **Distraction-free exam view:** questions rendered natively by Obsidian (LaTeX, Mermaid, code, tables, callouts, `[[links]]`), floating translucent exam header with countdown and overtime, circular question navigator, `Cmd/Ctrl+S` and `1–9` shortcuts, autosave into a session note.
 - **Three question types:** multiple choice (single or multi-select, shuffled, with an "unsure" toggle), free text with points and a rubric, and flashcards answered in your own words.
 - **Spoiler-free cover:** quiz notes and running sessions open behind a start screen, so answer keys stay hidden until you choose to edit the raw Markdown.
 
@@ -22,7 +22,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Free text graded by your agent:** one click copies a grading prompt; your agent writes a review note and the results view picks it up live (points, feedback, error types, next steps).
 
 **Practice**
-- **Student dashboard:** the Study Hub shows one card per subject with a traffic-light readiness score, an exam countdown and quick actions (**Mixed exam**, **Repeat mistakes**, **Not practiced**, and the subject's sets). Subjects with an upcoming exam come first, soonest first. See [Exam dates and readiness](#exam-dates-and-readiness).
+- **Student dashboard:** the Study Hub shows one card per subject with a color-coded SVG readiness ring, an exam countdown, quick practice actions (**Mixed exam**, **Repeat mistakes**, **Not practiced**), an expandable **Sets** list, and a `⋯` menu for exam dates, Anki push, and archiving. Subjects with an upcoming exam come first, soonest first. See [Exam dates and readiness](#exam-dates-and-readiness).
 - **Focus banner:** one recommended next step across all subjects (for example **Repeat mistakes (4)** for the subject with the nearest exam that isn't green yet), plus your sessions and questions of the last 7 days and how fresh your Anki stats are.
 - **Weak topics and course parts:** each subject card lists its weakest tags (from exam mistakes and Anki struggles; click one to practice just that topic) and, for multi-part courses, coverage per part so a part without any sets stands out.
 - **Exam mixer:** draw a mixed exam across subjects, sets, tags and question types, without creating extra quiz files.
@@ -35,7 +35,7 @@ Turn your lecture notes into realistic mock exams for the last weeks before a te
 - **Installable agent skill:** ships [`.agents/skills/mockdown-exams/SKILL.md`](.agents/skills/mockdown-exams/SKILL.md) so compatible agents (Claude Code, Codex, Cursor, …) can load the full authoring, grading and drill workflow via `npx skills add kenanwienberg/obsidian-md-study-engine`.
 - **Strict validation with fix prompts:** errors point to file, line and question ID, with a prompt your agent can use to fix them.
 - **Anki export via your agent:** a prompt turns a set into an Anki import file. The plugin itself needs no add-on.
-- **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, a whole subject (**Push all to Anki** on its dashboard card), or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
+- **Optional AnkiConnect push (desktop):** turn it on in settings to send a set, a whole subject (**Push all sets to Anki** in the subject card's `⋯` menu), or the questions you missed in a result, straight to a running Anki through the AnkiConnect add-on. Cards use their own `Mockdown Exams` note type, are updated in place on later pushes (review history is kept), and can sync afterwards. Off by default.
 - **Pull Anki stats (desktop):** reads review history back from Anki (lapses, Again/Hard rate, intervals) and writes `<subject>/anki-stats.md` with weakest topics and struggling questions, readable by you and your agent. The mixer's **Struggled in Anki** focus option uses it, also when Anki is closed or on mobile.
 
 <details>
@@ -239,7 +239,7 @@ parts:
 ## Privacy and permissions
 
 - **Local only:** no telemetry, no accounts or API keys, and no external servers. The one optional exception is the opt-in AnkiConnect push (off by default, desktop only): it sends your questions to, and reads review statistics from, the AnkiConnect add-on of your own Anki, by default at `http://127.0.0.1:8765` on your machine. Nothing is sent unless you click a push button or run the push or pull command.
-- **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions and reviews wherever you keep them. It reads only notes with `exam:` frontmatter and writes only its own session notes, `FORMAT.md`, `AGENTS.md` and the optional demo set.
+- **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions, reviews, `exam_date` notes and `anki-stats.md` reports wherever you keep them. It reads only those study notes and writes only its own session notes, `anki-stats.md` (when you pull Anki stats), `FORMAT.md`, `AGENTS.md` and the optional demo set.
 - **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 - **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.
 

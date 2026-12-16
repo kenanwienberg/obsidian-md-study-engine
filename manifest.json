@@ -1,9 +1,9 @@
 {
   "id": "md-study-engine",
   "name": "Mockdown Exams",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "minAppVersion": "1.6.6",
-  "description": "Turn your lecture notes into mock exams. Get graded by your agent. Repeat what you missed.",
+  "description": "Turn lecture notes into mock exams graded by your AI agent. Track exam countdowns and readiness per subject, drill weak topics, and sync flashcards with Anki.",
   "author": "Kenan Wienberg",
   "authorUrl": "https://github.com/kenanwienberg",
   "isDesktopOnly": false
