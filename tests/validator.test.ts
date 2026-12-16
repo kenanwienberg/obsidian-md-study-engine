@@ -143,11 +143,15 @@ describe("validator updates on plugin load", () => {
     expect(vault.content()).toBeUndefined();
   });
 
-  it("installs a missing CLI once and reports readiness for unindexed files", async () => {
+  it("never creates a missing CLI on load", async () => {
     const vault = setup();
     expect((await vault.service.getAgentFilesStatus()).validator).toBe("missing");
-    expect(await vault.service.syncValidator()).toBe(true);
-    expect(vault.content()).toBe("standalone CLI");
+    expect(await vault.service.syncValidator()).toBe(false);
+    expect(vault.content()).toBeUndefined();
+  });
+
+  it("reports readiness for an unindexed current copy", async () => {
+    const vault = setup("standalone CLI");
     expect(await vault.service.syncValidator()).toBe(false);
     expect((await vault.service.getAgentFilesStatus()).validator).toBe("ready");
   });
