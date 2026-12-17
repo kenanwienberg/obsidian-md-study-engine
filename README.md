@@ -2,7 +2,7 @@
 
 **[Install from the Obsidian Community Directory →](https://community.obsidian.md/plugins/md-study-engine)**
 
-Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as Markdown and grades your free-text answers. Track exam dates and readiness in the Study Hub, take timed exams and practice the questions you missed.
+Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as Markdown and grades your free-text answers. No API key needed ([which agent?](#which-ai-agent-do-i-need)). Track exam dates and readiness in the Study Hub, take timed exams and practice the questions you missed.
 
 **Want to study with Anki?** Sending flashcards directly to Anki and pulling review stats into Obsidian require **Anki Desktop running with the [AnkiConnect add-on](https://ankiweb.net/shared/info/2055492159) installed**. [Set up AnkiConnect](#set-up-ankiconnect). Mock exams and grading work without Anki.
 
@@ -141,6 +141,19 @@ Direct integration is optional and disabled by default. It requires the desktop 
 ---
 
 ## Usage
+
+### Which AI agent do I need?
+
+**File over app.** Your exam sets, sessions and reviews are plain Markdown files in your vault. Agents and apps come and go, but the files stay readable forever, and you can switch agents at any time.
+
+You don't need an API key. You need an agent that can read and write files in your vault folder, and the AI subscription you already have is often enough:
+
+- **Google:** [Antigravity](https://antigravity.google) (desktop app or `agy` CLI) works with a personal Google account, even on the free plan with a small weekly quota. The Gemini chat app is not enough: the web and phone apps can't open folders, and folder access in the desktop app is not available in the EU, UK or Switzerland.
+- **OpenAI:** [Codex](https://chatgpt.com/codex) (desktop app or CLI) is included in ChatGPT plans, including the free plan with lower limits.
+- **Anthropic:** [Claude Code](https://claude.com/product/claude-code) or Cowork in the Claude desktop app need a paid plan (Pro or higher).
+- **Others:** any agent with file access works, for example Cursor or GitHub Copilot's agent mode in VS Code.
+
+Plans and limits change often, so check the provider's page for what's current.
 
 ### 1. Set up the agent files (or install the skill)
 Open the Study Hub (graduation-cap icon in the ribbon). It creates `md-study-engine/FORMAT.md` and `md-study-engine/AGENTS.md` and can add a demo set. Point your agent at these two files — or install the bundled skill directly in your coding agent:
