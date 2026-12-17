@@ -94,6 +94,8 @@ export interface ReviewEntry {
   readonly points: number | null;
   readonly errorTypes: readonly string[];
   readonly feedbackMd: string;
+  /** `### Transcription`: what the agent read from a handwritten answer (absent for typed answers). */
+  readonly transcriptionMd?: string | null;
   readonly line: number | null;
 }
 

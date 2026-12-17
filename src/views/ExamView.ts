@@ -18,6 +18,7 @@ import {
   type Quiz,
   type ReportedQuestion,
   type Review,
+  type ReviewEntry,
   type Session,
   answerKeyForQuestion,
   applyAnswerKey,
@@ -33,11 +34,13 @@ import {
   gradeMcAnswers,
   isAnswered,
   buildWorksheetMarkdown,
+  handwrittenPdfOfAnswer,
   linkHandwrittenAnswers,
   worksheetNotePath,
   writeSession,
 } from "../formats";
 import type MdStudyEnginePlugin from "../main";
+import { buildRegradeTranscriptionPrompt } from "../templates/agentFiles";
 import { collectMistakeAnkiItems, weakQuestionIdsOfSession } from "../anki/ankiMistakes";
 import { ConfirmSubmitModal } from "./ConfirmSubmitModal";
 import { ExamClock } from "./examClock";
@@ -1026,6 +1029,70 @@ export class ExamView extends ItemView {
     );
   }
 
+  /**
+   * A handwritten answer in the results: the link to the PDF and, once graded, what the agent
+   * read from it (`### Transcription` in the review), with a way to correct it and regrade.
+   */
+  private async renderHandwrittenAnswer(
+    card: HTMLElement,
+    session: Session,
+    answer: Answer,
+    reviewEntry: ReviewEntry | null,
+    sourcePath: string,
+    renderComp: Component,
+  ): Promise<void> {
+    card.createEl("h4", { cls: "mse-sublabel", text: "Your answer (handwritten)" });
+    const linkEl = card.createDiv({ cls: "mse-md-body markdown-rendered mse-handwritten-link mse-muted" });
+    await MarkdownRenderer.render(this.app, answer.answerText ?? "", linkEl, sourcePath, renderComp);
+
+    const transcription = reviewEntry?.transcriptionMd ?? null;
+    if (!transcription) {
+      card.createDiv({
+        cls: "mse-answer-box mse-muted",
+        text: reviewEntry
+          ? "No transcription in the review."
+          : "When grading, your agent writes down what it read here, so you can check it.",
+      });
+      return;
+    }
+
+    const box = card.createDiv({ cls: "mse-answer-box mse-transcription" });
+    box.createDiv({ cls: "mse-transcription-label mse-muted", text: "Read from your handwriting" });
+    const body = box.createDiv({ cls: "mse-md-body markdown-rendered" });
+    await MarkdownRenderer.render(this.app, transcription, body, this.reviewFile?.path ?? sourcePath, renderComp);
+
+    const reviewFile = this.reviewFile;
+    if (!reviewFile) return;
+    const row = card.createDiv({ cls: "mse-btn-row mse-transcription-actions" });
+    const fixBtn = row.createEl("button", {
+      cls: "mse-btn-sm",
+      text: "Correct transcription",
+      attr: { type: "button", title: "Open the review note at this answer and edit its Transcription" },
+    });
+    fixBtn.addEventListener("click", () => {
+      void this.app.workspace.getLeaf("tab").openFile(reviewFile, {
+        active: true,
+        eState: { line: Math.max(0, (reviewEntry?.line ?? 1) - 1) },
+      });
+    });
+    const regradeBtn = row.createEl("button", {
+      cls: "mse-btn-sm",
+      text: "Copy regrade prompt",
+      attr: { type: "button", title: "After correcting: let your agent regrade from the corrected text" },
+    });
+    regradeBtn.addEventListener("click", () => {
+      const prompt = buildRegradeTranscriptionPrompt(
+        reviewFile.path,
+        this.sessionFile?.path ?? session.path ?? "",
+        [answer.answerId],
+        this.plugin.vaultService.getStudyPaths(),
+      );
+      void navigator.clipboard.writeText(prompt).then(() => {
+        new Notice("Regrade prompt copied. Paste it to your agent after correcting the transcription.");
+      });
+    });
+  }
+
   private handleMcSelectionChange(ctx: QuestionDisplayContext, optionsGroup: HTMLElement): void {
     const inputs = optionsGroup.querySelectorAll<HTMLInputElement>("input[value]");
     const selected: string[] = [];
@@ -1754,6 +1821,8 @@ export class ExamView extends ItemView {
             row.createSpan({ cls: "mse-badge mse-badge-warn", text: "Missed · Correct" });
           }
         }
+      } else if (handwrittenPdfOfAnswer(answer) !== null) {
+        await this.renderHandwrittenAnswer(card, session, answer, reviewEntry, sourcePath, renderComp);
       } else {
         card.createEl("h4", { cls: "mse-sublabel", text: "Your answer" });
         const answerBox = card.createDiv({ cls: "mse-answer-box" });

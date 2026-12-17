@@ -1973,6 +1973,20 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
   color: var(--text-success);
 }
 
+.mse-handwritten-link {
+  font-size: var(--font-ui-small);
+  margin-bottom: var(--mse-space-2);
+}
+
+.mse-transcription-label {
+  font-size: var(--font-ui-smaller);
+  margin-bottom: 4px;
+}
+
+.mse-transcription-actions {
+  margin-top: var(--mse-space-2);
+}
+
 /* Report Disclosure */
 .mse-report-details {
   margin-top: var(--mse-space-4);
