@@ -639,3 +639,34 @@ describe("ExamView handwritten answers", () => {
     expect(notices).toContain(`1 answer linked to ${pdf.name}. The grading prompt tells your agent to read it.`);
   });
 });
+
+describe("ExamView transcription of handwritten answers", () => {
+  it("shows what the agent read and offers correcting and regrading", async () => {
+    const session = makeMcSession(1, 2, "submitted");
+    const free = session.answers[1]!;
+    Object.assign(free, {
+      type: "free", selected: [], correct: [], result: null,
+      answerText: "_(handwritten)_ [[sessions/x.pdf|x.pdf]] · Question 2",
+    });
+    const { view, plugin, sessionFile } = createExamViewHarness(session);
+    const reviewFile = Object.assign(new TFile(), {
+      path: `reviews/${session.sessionId}.md`, extension: "md", stat: { ctime: 1, mtime: 1, size: 1 },
+    });
+    const header = `---\nexam: review\nformat: 1\nsession_id: ${session.sessionId}\ndate: 2026-12-17\n---\n`;
+    const review = parseReview(
+      `${header}\n## ${free.answerId}\n- points: 1\n\n### Transcription\nAngebot sinkt [?]\n\n### Feedback\nOk.\n`,
+      reviewFile.path,
+      session,
+    );
+    plugin.vaultService.findReviewForSession.mockResolvedValue({ file: reviewFile, review, errors: [] });
+
+    await view.loadSessionByPath(sessionFile.path);
+    const text = view.contentEl.textContent ?? "";
+    expect(text).toContain("Your answer (handwritten)");
+    expect(text).toContain("Read from your handwriting");
+    expect(text).toContain("Angebot sinkt [?]");
+    const buttons = Array.from(view.contentEl.querySelectorAll("button"), (b) => b.textContent);
+    expect(buttons).toContain("Correct transcription");
+    expect(buttons).toContain("Copy regrade prompt");
+  });
+});
