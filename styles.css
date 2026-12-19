@@ -2720,8 +2720,8 @@ button.mse-btn-link.mse-btn-link.mse-btn-link:hover {
 }
 
 /* While typing an answer the keyboard takes half the screen: keep only the timer row. */
-.mse-exam-root.mse-is-phone:has(.mse-exam-container :is(textarea, input[type="text"]):focus) .mse-question-nav,
-.mse-exam-root.mse-is-phone:has(.mse-exam-container :is(textarea, input[type="text"]):focus) .mse-progress-track {
+.mse-exam-root.mse-is-phone.mse-is-typing .mse-question-nav,
+.mse-exam-root.mse-is-phone.mse-is-typing .mse-progress-track {
   display: none;
 }
 
