@@ -642,6 +642,14 @@ export class ExamView extends ItemView {
     const root = this.contentEl.createDiv({ cls: "mse-exam-root" });
     // Phones get a compact exam layout (styles.css, "Phone exam layout"); desktop and tablets are unchanged.
     root.toggleClass("mse-is-phone", isPhoneLayout(this.contentEl));
+    // While an answer field has focus the phone keyboard takes half the screen: styles.css then hides
+    // the question navigator. A class instead of a CSS :has() selector keeps style recalculation cheap.
+    root.addEventListener("focusin", (evt) => {
+      root.toggleClass("mse-is-typing", isAnswerField(evt.target));
+    });
+    root.addEventListener("focusout", (evt) => {
+      root.toggleClass("mse-is-typing", isAnswerField(evt.relatedTarget));
+    });
 
     // Sticky responsive top header (no side-panel overlap on narrow panes or mobile)
     const header = root.createDiv({ cls: "mse-exam-header" });
@@ -1954,6 +1962,12 @@ export class ExamView extends ItemView {
       }
     }
   }
+}
+
+/** A text answer field inside the exam questions (free-text textarea or single-line input). */
+function isAnswerField(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement) || !target.closest(".mse-exam-container")) return false;
+  return target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && (target as HTMLInputElement).type === "text");
 }
 
 /** Phone layout: Obsidian mobile on a phone, or desktop with app.emulateMobile(true) in a narrow window. */

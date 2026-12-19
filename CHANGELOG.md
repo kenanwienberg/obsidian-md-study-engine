@@ -8,6 +8,8 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 - Handwritten answers are transcribed once: the grading prompt asks the agent to write what it read into a `### Transcription` section of the review (with `[?]` for illegible parts). The results view shows it under "Read from your handwriting" with "Correct transcription" (opens the review at that answer) and "Copy regrade prompt" (regrades from the corrected text without reading the PDF again). Older versions ignore the new section.
 
 ### Changed
+- Phone exam view: hiding the question navigator while you type now uses a class set on focus instead of a CSS `:has()` selector, which the community directory flags as a performance risk. Behaviour is unchanged.
+- README explains the community directory's scan notes (Node.js modules, filesystem access, base64) and the new CONTRIBUTING.md describes how to contribute.
 - Merging into `main` now publishes the stable release for the `manifest.json` version automatically, so the community directory never sees a version without a matching release. The manual release button stays as a fallback.
 
 ## [0.5.0] - 2026-12-16

@@ -142,4 +142,23 @@ describe("exam view phone layout", () => {
       fs.writeFileSync(process.env["MSE_DUMP_PHONE_HTML"], view.contentEl.innerHTML);
     }
   });
+
+  it("marks the root while a text answer field has focus", async () => {
+    document.body.classList.add("is-phone");
+    const { view } = await openView();
+    const root = view.contentEl.querySelector(".mse-exam-root") as HTMLElement;
+    view.contentEl.ownerDocument.body.appendChild(view.contentEl);
+    const fields = root.querySelectorAll<HTMLTextAreaElement>(".mse-exam-container textarea");
+    expect(fields.length).toBeGreaterThan(1);
+    const first = fields[0]!;
+    const second = fields[1]!;
+
+    first.focus();
+    expect(root.classList.contains("mse-is-typing")).toBe(true);
+    second.focus();
+    expect(root.classList.contains("mse-is-typing")).toBe(true);
+    second.blur();
+    expect(root.classList.contains("mse-is-typing")).toBe(false);
+    view.contentEl.remove();
+  });
 });

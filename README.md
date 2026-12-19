@@ -336,6 +336,7 @@ node md-study-engine/validate.cjs profile --subject "Fall 2026/Economics" --json
 - **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions, reviews, `exam_date` notes and `anki-stats.md` reports wherever you keep them. It reads only those study notes and writes only its own session notes, `anki-stats.md` (when you pull Anki stats), `FORMAT.md`, `AGENTS.md`, `validate.cjs` and the optional demo set.
 - **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 - **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.
+- **Store scan notes:** the community directory's automated scan reports Node.js modules (`node:fs`, `node:path`, `node:util`) and direct filesystem access. Both come from the agent validator in `src/cli/`. It is a separate Node.js program: the plugin build embeds it as plain text and writes it to `validate.cjs` only when you click *Initialize agent files*. Obsidian never runs it. Your agent runs it with `node`, and it only reads the files you pass to it. The scan's base64 notice (`atob`/`btoa`) comes from the `yaml` parser library's support for binary values, not from code that hides anything.
 
 ---
 
