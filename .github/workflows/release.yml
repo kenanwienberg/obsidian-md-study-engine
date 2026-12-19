@@ -4,9 +4,12 @@ on:
   push:
     # Auto beta: every push/merge to dev (the working branch) publishes the next
     # pre-release (e.g. 0.2.6-beta.5) so BRAT and the test vault pick it up.
-    # main only receives dev when a stable release is due, so it never auto-releases.
+    # Auto stable: a push/merge to main whose manifest.json version has no tag yet
+    # publishes that version as the stable release right away. The community
+    # directory reads manifest.json from main, so main must never point at a
+    # version without a release ("No release matches your manifest version").
     # Docs-only changes are skipped.
-    branches: [dev]
+    branches: [dev, main]
     paths-ignore:
       - "**/*.md"
       - "LICENSE"
@@ -15,8 +18,8 @@ on:
       - "[0-9]+.[0-9]+.[0-9]+"
       # Pre-release for BRAT testing, e.g. 0.2.6-beta.1 (never marked as latest)
       - "[0-9]+.[0-9]+.[0-9]+-*"
-  # One-click release from the Actions tab, enter the version:
-  # stable on main (after merging dev into main), pre-release on main or dev.
+  # Manual release from the Actions tab, enter the version: fallback if the
+  # automatic stable release on main failed, or a pre-release on main or dev.
   workflow_dispatch:
     inputs:
       version:
@@ -43,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Tag push: the tag name. Manual run: the entered version.
-      # Push to dev: empty, the next beta is computed in "Resolve release version".
+      # Push to dev or main: empty, the version is computed in "Resolve release version".
       REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name || '') }}
 
     steps:
@@ -73,6 +76,18 @@ jobs:
         run: |
           if [ -n "${REQUESTED_VERSION}" ]; then
             VERSION="${REQUESTED_VERSION}"
+          elif [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            # Push to main: release the manifest.json version as stable, once.
+            VERSION=$(node -p "require('./manifest.json').version")
+            if git ls-remote --exit-code --tags origin "refs/tags/${VERSION}" >/dev/null 2>&1; then
+              echo "Nothing to release: ${VERSION} is already released."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "${VERSION}" == *-* ]]; then
+              echo "Error: manifest.json on main must hold a stable version, not '${VERSION}'."
+              exit 1
+            fi
           else
             MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
             if ! git ls-remote --exit-code --tags origin "refs/tags/${MANIFEST_VERSION}" >/dev/null 2>&1; then

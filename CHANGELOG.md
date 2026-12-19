@@ -7,6 +7,9 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 ### Added
 - Handwritten answers are transcribed once: the grading prompt asks the agent to write what it read into a `### Transcription` section of the review (with `[?]` for illegible parts). The results view shows it under "Read from your handwriting" with "Correct transcription" (opens the review at that answer) and "Copy regrade prompt" (regrades from the corrected text without reading the PDF again). Older versions ignore the new section.
 
+### Changed
+- Merging into `main` now publishes the stable release for the `manifest.json` version automatically, so the community directory never sees a version without a matching release. The manual release button stays as a fallback.
+
 ## [0.5.0] - 2026-12-16
 
 Practice like the real exam: full-length mock exams from the exam note, handwritten answers via a printable worksheet, LaTeX in answers, a compact exam view on phones, one prompt for all ungraded exams, a standalone validator for agents and one consistent scoring rule.

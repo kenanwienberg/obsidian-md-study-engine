@@ -351,7 +351,7 @@ npm run build
 Branches: `dev` is the working branch, `main` only holds released code.
 
 - Pull requests target `dev`. Every merge to `dev` publishes the next beta for BRAT (e.g. `0.4.1-beta.2`).
-- For a stable release, bump the version on `dev`, open a pull request from `dev` into `main`, merge it, then start *Actions → Release Obsidian plugin* on `main` with the version from `manifest.json`. Merging into `main` never publishes anything by itself.
+- For a stable release, bump the version on `dev`, open a pull request from `dev` into `main` and merge it. The merge publishes the stable release for the `manifest.json` version automatically (the community directory reads `manifest.json` from `main`, so `main` must never name a version without a release). If that run fails, start *Actions → Release Obsidian plugin* on `main` with the same version.
 
 Release notes come from `scripts/release-notes.mjs` and the CHANGELOG.
 
