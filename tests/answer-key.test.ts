@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   type Question,
   applyAnswerKey,
+  computeQuestionHash,
   createSessionFromQuiz,
+  detectSourceQuestionDrift,
   documentTypeFromFrontmatter,
   gradeMcAnswers,
   normalizeDocumentType,
@@ -112,6 +114,94 @@ describe("answer key is kept out of in-progress session notes", () => {
     const changed = new Map(SOURCES);
     changed.set("web-sec-01-001", { ...SOURCES.get("web-sec-01-001")!, type: "free" });
     expect(applyAnswerKey(session, changed)).toEqual(["web-sec-01-001"]);
+  });
+});
+
+describe("source question hash and mid-session drift detection", () => {
+  it("stores a deterministic source_hash per answer and round-trips losslessly", () => {
+    const session = newSession();
+    for (const answer of session.answers) {
+      expect(answer.sourceHash).toMatch(/^[0-9a-f]{16}$/);
+      expect(answer.sourceHash).toBe(computeQuestionHash(SOURCES.get(answer.questionId)!));
+    }
+
+    const md = writeSession(session);
+    expect(md).toMatch(/^- source_hash: [0-9a-f]{16}$/m);
+    const reparsed = parseSession(md);
+    expect(reparsed.answers.map((a) => a.sourceHash)).toEqual(
+      session.answers.map((a) => a.sourceHash),
+    );
+    expect(detectSourceQuestionDrift(reparsed, SOURCES)).toEqual([]);
+  });
+
+  it("detects edits to prompt, MC options, answer key, points, solution, or rubric", () => {
+    const session = newSession();
+    const mc = SOURCES.get("web-sec-01-001")!;
+    const free = SOURCES.get("web-sec-01-002")!;
+
+    // Answer key flip on MC question
+    const keyChanged = new Map(SOURCES);
+    keyChanged.set(mc.questionId, {
+      ...mc,
+      options: mc.options.map((o, i) => ({ ...o, correct: i === 0 })),
+    });
+    expect(detectSourceQuestionDrift(session, keyChanged)).toEqual([
+      { questionId: mc.questionId, answerId: `${SID}#001`, questionNumber: 1 },
+    ]);
+
+    // Prompt edit on MC + rubric edit on free question
+    const bothEdited = new Map(SOURCES);
+    bothEdited.set(mc.questionId, { ...mc, questionMd: "Updated prompt?" });
+    bothEdited.set(free.questionId, { ...free, rubricMd: "- 4 pts: totally different rubric" });
+    expect(detectSourceQuestionDrift(session, bothEdited)).toEqual([
+      { questionId: mc.questionId, answerId: `${SID}#001`, questionNumber: 1 },
+      { questionId: free.questionId, answerId: `${SID}#002`, questionNumber: 2 },
+    ]);
+
+    // Points edit on free question
+    const pointsEdited = new Map(SOURCES);
+    pointsEdited.set(free.questionId, { ...free, points: 6 });
+    expect(detectSourceQuestionDrift(session, pointsEdited)).toEqual([
+      { questionId: free.questionId, answerId: `${SID}#002`, questionNumber: 2 },
+    ]);
+  });
+
+  it("ignores non-grading metadata edits (tags, title, reference, explanation, shuffle, CRLF)", () => {
+    const session = newSession();
+    const mc = SOURCES.get("web-sec-01-001")!;
+    const free = SOURCES.get("web-sec-01-002")!;
+
+    const harmless = new Map(SOURCES);
+    harmless.set(mc.questionId, {
+      ...mc,
+      title: "Renamed title",
+      tags: ["new-tag"],
+      reference: "Slide 99",
+      explanationMd: "Updated explanation text",
+      shuffle: !mc.shuffle,
+    });
+    harmless.set(free.questionId, {
+      ...free,
+      solutionMd: free.solutionMd!.replace(/\n/g, "\r\n"),
+    });
+    expect(detectSourceQuestionDrift(session, harmless)).toEqual([]);
+  });
+
+  it("is backward-compatible with legacy session notes that lack source_hash", () => {
+    const session = newSession();
+    for (const answer of session.answers) {
+      answer.sourceHash = null;
+    }
+    const md = writeSession(session);
+    expect(md).not.toContain("source_hash:");
+
+    const parsed = parseSession(md);
+    expect(parsed.answers.every((a) => a.sourceHash === null)).toBe(true);
+
+    const edited = new Map(SOURCES);
+    const mc = SOURCES.get("web-sec-01-001")!;
+    edited.set(mc.questionId, { ...mc, questionMd: "Changed after legacy session started" });
+    expect(detectSourceQuestionDrift(parsed, edited)).toEqual([]);
   });
 });
 

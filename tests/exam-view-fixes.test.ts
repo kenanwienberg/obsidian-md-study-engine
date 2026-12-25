@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseReview, type Answer, type Question, type Session } from "../src/formats";
+import { computeQuestionHash, parseReview, type Answer, type Question, type Session } from "../src/formats";
 
 const notices: Array<string | DocumentFragment> = [];
 const noticeInstances: Array<{ message: string | DocumentFragment; hidden: boolean }> = [];
@@ -668,5 +668,39 @@ describe("ExamView transcription of handwritten answers", () => {
     const buttons = Array.from(view.contentEl.querySelectorAll("button"), (b) => b.textContent);
     expect(buttons).toContain("Correct transcription");
     expect(buttons).toContain("Copy regrade prompt");
+  });
+});
+
+describe("ExamView mid-session source quiz edit warnings", () => {
+  it("shows a drift warning banner on resume and on submit when a source question changed", async () => {
+    const originalQ1 = makeMcQuestion("mc-q-1", [0]);
+    const originalQ2 = makeMcQuestion("mc-q-2", [1]);
+    const session = makeKeylessSession(2);
+    session.answers[0]!.sourceHash = computeQuestionHash(originalQ1);
+    session.answers[1]!.sourceHash = computeQuestionHash(originalQ2);
+    session.answers[0]!.selected = ["A"];
+
+    const editedQ1 = makeMcQuestion("mc-q-1", [1]);
+    const sources = new Map<string, Question>([
+      ["mc-q-1", editedQ1],
+      ["mc-q-2", originalQ2],
+    ]);
+    const { view } = createExamViewHarness(session, { sources });
+
+    await view.loadSessionByPath("sessions/mc-only.md");
+
+    const activeBanner = view.contentEl.querySelector(".mse-drift-banner");
+    expect(activeBanner?.textContent).toContain("Source quiz edited mid-session.");
+    expect(activeBanner?.textContent).toContain("Q1 (mc-q-1)");
+    const cards = view.contentEl.querySelectorAll(".mse-question-card");
+    expect(cards[0]?.textContent).toContain("Source edited");
+    expect(cards[1]?.textContent).not.toContain("Source edited");
+
+    await (view as unknown as ExamViewInternals).submitExam();
+
+    expect(notices.some((n) => typeof n === "string" && n.includes("1 source question was edited"))).toBe(true);
+    const summaryBanner = view.contentEl.querySelector(".mse-drift-banner");
+    expect(summaryBanner?.textContent).toContain("Source quiz edited during this session.");
+    expect(summaryBanner?.textContent).toContain("Q1 (mc-q-1)");
   });
 });

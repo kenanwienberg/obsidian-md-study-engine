@@ -55,6 +55,8 @@ export interface Answer {
   guessed: boolean;
   solutionMd: string | null;
   rubricMd: string | null;
+  /** Lightweight hash of the source question when the session started, to detect mid-run edits. */
+  sourceHash?: string | null;
 }
 
 export interface ReportedQuestion {
