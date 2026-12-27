@@ -4,10 +4,16 @@ All notable changes to **Mockdown Exams** (Obsidian plugin, formerly MD Study En
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
+Check and correct what your agent read from your handwriting, and get a warning when a quiz changes while you are taking it.
+
 ### Added
+- Warning when source questions change during a running exam: resuming, submitting and the results view name the questions whose text, options, points, solution or rubric were edited since you started. Each answer in a session note stores a short `source_hash` for this, which does not reveal the solution. Sessions started in older versions keep working without the check.
 - Handwritten answers are transcribed once: the grading prompt asks the agent to write what it read into a `### Transcription` section of the review (with `[?]` for illegible parts). The results view shows it under "Read from your handwriting" with "Correct transcription" (opens the review at that answer) and "Copy regrade prompt" (regrades from the corrected text without reading the PDF again). Older versions ignore the new section.
 
 ### Changed
+- The exam view's code is split into a controller and separate renderers with their own tests.
 - Phone exam view: hiding the question navigator while you type now uses a class set on focus instead of a CSS `:has()` selector, which the community directory flags as a performance risk. Behaviour is unchanged.
 - README explains the community directory's scan notes (Node.js modules, filesystem access, base64) and the new CONTRIBUTING.md describes how to contribute.
 - Merging into `main` now publishes the stable release for the `manifest.json` version automatically, so the community directory never sees a version without a matching release. The manual release button stays as a fallback.
