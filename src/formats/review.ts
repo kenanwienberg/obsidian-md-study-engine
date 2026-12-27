@@ -242,10 +242,14 @@ export function parseReview(
     }
 
     let feedbackMd = "";
+    let transcriptionMd: string | null = null;
     for (const sub of section.subsections) {
-      if (stripInlineDecoration(sub.heading).toLowerCase() === "feedback") {
+      const name = stripInlineDecoration(sub.heading).toLowerCase();
+      if (name === "feedback" && feedbackMd === "") {
         feedbackMd = subsectionContent(sub);
-        break;
+      } else if ((name === "transcription" || name === "transkription") && transcriptionMd === null) {
+        const text = subsectionContent(sub);
+        transcriptionMd = text.trim() === "" ? null : text;
       }
     }
 
@@ -254,6 +258,7 @@ export function parseReview(
       points,
       errorTypes,
       feedbackMd,
+      transcriptionMd,
       line: section.line,
     };
   }
@@ -356,6 +361,7 @@ export function validateReview(review: Review, session: Session): Review {
       points,
       errorTypes: [...entry.errorTypes],
       feedbackMd: entry.feedbackMd,
+      transcriptionMd: entry.transcriptionMd ?? null,
       line: entry.line,
     };
   }

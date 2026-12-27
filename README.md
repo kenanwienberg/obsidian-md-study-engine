@@ -2,7 +2,7 @@
 
 **[Install from the Obsidian Community Directory →](https://community.obsidian.md/plugins/md-study-engine)**
 
-Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as Markdown and grades your free-text answers. Track exam dates and readiness in the Study Hub, take timed exams and practice the questions you missed.
+Turn your lecture notes into realistic mock exams. Your own AI agent (Claude Code, Codex, Cursor, Antigravity, …) writes the exam sets as Markdown and grades your free-text answers. No API key needed ([which agent?](#which-ai-agent-do-i-need)). Track exam dates and readiness in the Study Hub, take timed exams and practice the questions you missed.
 
 **Want to study with Anki?** Sending flashcards directly to Anki and pulling review stats into Obsidian require **Anki Desktop running with the [AnkiConnect add-on](https://ankiweb.net/shared/info/2055492159) installed**. [Set up AnkiConnect](#set-up-ankiconnect). Mock exams and grading work without Anki.
 
@@ -141,6 +141,19 @@ Direct integration is optional and disabled by default. It requires the desktop 
 ---
 
 ## Usage
+
+### Which AI agent do I need?
+
+**File over app.** Your exam sets, sessions and reviews are plain Markdown files in your vault. Agents and apps come and go, but the files stay readable forever, and you can switch agents at any time.
+
+You don't need an API key. You need an agent that can read and write files in your vault folder, and the AI subscription you already have is often enough:
+
+- **Google:** [Antigravity](https://antigravity.google) (desktop app or `agy` CLI) works with a personal Google account, even on the free plan with a small weekly quota. The Gemini chat app is not enough: the web and phone apps can't open folders, and folder access in the desktop app is not available in the EU, UK or Switzerland.
+- **OpenAI:** [Codex](https://chatgpt.com/codex) (desktop app or CLI) is included in ChatGPT plans, including the free plan with lower limits.
+- **Anthropic:** [Claude Code](https://claude.com/product/claude-code) or Cowork in the Claude desktop app need a paid plan (Pro or higher).
+- **Others:** any agent with file access works, for example Cursor or GitHub Copilot's agent mode in VS Code.
+
+Plans and limits change often, so check the provider's page for what's current.
 
 ### 1. Set up the agent files (or install the skill)
 Open the Study Hub (graduation-cap icon in the ribbon). It creates `md-study-engine/FORMAT.md` and `md-study-engine/AGENTS.md` and can add a demo set. Point your agent at these two files — or install the bundled skill directly in your coding agent:
@@ -323,6 +336,7 @@ node md-study-engine/validate.cjs profile --subject "Fall 2026/Economics" --json
 - **Vault access:** the plugin goes through the list of notes in your vault (Obsidian's metadata cache) to find exam sets, sessions, reviews, `exam_date` notes and `anki-stats.md` reports wherever you keep them. It reads only those study notes and writes only its own session notes, `anki-stats.md` (when you pull Anki stats), `FORMAT.md`, `AGENTS.md`, `validate.cjs` and the optional demo set.
 - **Clipboard:** written only when you click a *Copy … prompt* button. The plugin never reads your clipboard.
 - **Mobile:** should work, but not tested yet. The plugin uses only the Obsidian API (no Node.js or Electron) and has so far been tested on desktop.
+- **Store scan notes:** the community directory's automated scan reports Node.js modules (`node:fs`, `node:path`, `node:util`) and direct filesystem access. Both come from the agent validator in `src/cli/`. It is a separate Node.js program: the plugin build embeds it as plain text and writes it to `validate.cjs` only when you click *Initialize agent files*. Obsidian never runs it. Your agent runs it with `node`, and it only reads the files you pass to it. The scan's base64 notice (`atob`/`btoa`) comes from the `yaml` parser library's support for binary values, not from code that hides anything.
 
 ---
 
@@ -338,7 +352,7 @@ npm run build
 Branches: `dev` is the working branch, `main` only holds released code.
 
 - Pull requests target `dev`. Every merge to `dev` publishes the next beta for BRAT (e.g. `0.4.1-beta.2`).
-- For a stable release, bump the version on `dev`, open a pull request from `dev` into `main`, merge it, then start *Actions → Release Obsidian plugin* on `main` with the version from `manifest.json`. Merging into `main` never publishes anything by itself.
+- For a stable release, bump the version on `dev`, open a pull request from `dev` into `main` and merge it. The merge publishes the stable release for the `manifest.json` version automatically (the community directory reads `manifest.json` from `main`, so `main` must never name a version without a release). If that run fails, start *Actions → Release Obsidian plugin* on `main` with the same version.
 
 Release notes come from `scripts/release-notes.mjs` and the CHANGELOG.
 

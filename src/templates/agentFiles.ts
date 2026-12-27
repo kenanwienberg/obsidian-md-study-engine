@@ -302,8 +302,31 @@ export function handwrittenGradingNote(pdfPaths: readonly string[]): string {
     `Handwritten answers: free-text and flashcard answers marked \`_(handwritten)_\` are written in ${files}.`,
     "Read that PDF for them; each answer sits under its \"Question N\" heading (same numbering as the session).",
     "Skip multiple-choice pages (the plugin already graded them) and do not open lecture slides or other PDFs unless a rubric point cannot be judged otherwise.",
-    "Quote what you read where it matters for the points, and say so in the feedback if handwriting is illegible instead of guessing.",
+    TRANSCRIPTION_RULE,
   ].join(" ");
+}
+
+/**
+ * Handwritten answers are transcribed once into the review, so the student can check what was
+ * read and later analyses use the text instead of reading the PDF again.
+ */
+const TRANSCRIPTION_RULE =
+  "For every handwritten answer, put what you read into a `### Transcription` subsection of its review entry, before `### Feedback`: the student's words as written (Markdown, LaTeX for formulas), without corrections, and `[?]` for anything illegible instead of guessing. If an entry already has a Transcription, the student may have corrected it: grade from that text and do not read the PDF again for it.";
+
+/** Prompt to regrade handwritten answers after the student corrected their transcriptions. */
+export function buildRegradeTranscriptionPrompt(
+  reviewFilePath: string,
+  sessionFilePath: string,
+  answerIds: readonly string[],
+  paths: StudyPaths,
+): string {
+  const list = answerIds.map((id) => `\`${id}\``).join(", ");
+  return [
+    `I corrected the \`### Transcription\` of my handwritten answers in \`${reviewFilePath}\` (entries ${list}).`,
+    `Regrade those entries from the corrected transcription against the \`### Reference Solution\` and \`### Grading Rubric\` in \`${sessionFilePath}\`. Do not read the PDF again and do not change the transcriptions.`,
+    "Update `- points`, `- error_types` and `### Feedback` of those entries, and `## Overall` points if present. Keep every other entry unchanged.",
+    validationPrompt(paths.formatFile, reviewFilePath),
+  ].join("\n\n");
 }
 
 /** One submitted session that still needs grading, with the review file the agent should write. */
@@ -333,7 +356,7 @@ export function buildGradeAllPendingPrompt(
     "For each session also read prior reviews or mistake-log notes for its subject to spot recurring weaknesses. Never edit sessions.",
     ...(targets.some((t) => (t.handwrittenPdfPaths?.length ?? 0) > 0)
       ? [
-          "Handwritten answers: answers marked `_(handwritten)_` are written in the PDF listed with their session. Read only that PDF for them, under its \"Question N\" headings; skip multiple-choice pages and do not open lecture slides unless a rubric point cannot be judged otherwise. Say so if handwriting is illegible instead of guessing.",
+          `Handwritten answers: answers marked \`_(handwritten)_\` are written in the PDF listed with their session. Read only that PDF for them, under its "Question N" headings; skip multiple-choice pages and do not open lecture slides unless a rubric point cannot be judged otherwise. ${TRANSCRIPTION_RULE}`,
         ]
       : []),
     ...GRADING_RULES,
@@ -557,6 +580,7 @@ Sessions are generated and updated exclusively by the Obsidian plugin (**never e
   - \`## <answer_id>\` (exact ID from the session file, e.g. \`2026-12-16_1803_web-sec-01#002\`):
     - \`- points: <number>\` (**required** for \`free\` and answered \`card\`, between \`0\` and \`max_points\`; optional and ignored for \`mc\`).
     - \`- error_types: slug-a, slug-b\` (optional; reuse slugs from an existing \`error-types.md\` if present, or concise recurring mistake tags).
+    - \`### Transcription\` (only for handwritten answers, before \`### Feedback\`): what you read from the PDF, as written, with \`[?]\` for illegible parts. The student may correct it; then grade from it instead of the PDF. Later analyses use this text instead of the PDF.
     - \`### Feedback\`: concise, actionable feedback in Markdown.
   - \`## Recommendations\` (recommended when errors occur): numbered list of concrete next study steps; optional trailing tags in backticks (\`\` \`csrf\` \`auth\` \`\`).
   - \`## Question Corrections\` (optional): \`- <question_id>: <note>\`.

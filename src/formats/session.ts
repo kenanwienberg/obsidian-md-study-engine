@@ -102,6 +102,83 @@ export function answerKeyForQuestion(question: Question): AnswerKey {
   return { correct: [], solutionMd: question.solutionMd, rubricMd: question.rubricMd };
 }
 
+function normalizeForHash(text: string | null): string | null {
+  if (text === null) {
+    return null;
+  }
+  return text.replace(/\r\n/g, "\n").trim();
+}
+
+function fnv1a32(input: string, seed: number): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Lightweight deterministic fingerprint of a source question's grading-relevant content
+ * (type, points, prompt, options + answer key, solution, rubric). Stored on in-progress
+ * answers to detect mid-session edits without revealing the solution in the note.
+ */
+export function computeQuestionHash(question: Question): string {
+  const payload = JSON.stringify({
+    v: 1,
+    type: question.type,
+    points: formatNumber(question.points),
+    prompt: normalizeForHash(question.questionMd),
+    options:
+      question.type === "mc"
+        ? question.options.map((opt) => [opt.correct ? 1 : 0, normalizeForHash(opt.text)])
+        : null,
+    solution: question.type === "mc" ? null : normalizeForHash(question.solutionMd),
+    rubric: question.type === "mc" ? null : normalizeForHash(question.rubricMd),
+  });
+  const hi = fnv1a32(payload, 0x811c9dc5).toString(16).padStart(8, "0");
+  const lo = fnv1a32(`\u0000${payload}`, 0x050c5d1f).toString(16).padStart(8, "0");
+  return `${hi}${lo}`;
+}
+
+export interface SourceQuestionDrift {
+  readonly questionId: string;
+  readonly answerId: string;
+  readonly questionNumber: number;
+}
+
+/**
+ * Detect source quiz questions whose grading-relevant content changed since the session started.
+ * Backward-compatible: answers without a stored `sourceHash` are skipped.
+ */
+export function detectSourceQuestionDrift(
+  session: Session,
+  sourceQuestionsById: ReadonlyMap<string, Question>,
+): SourceQuestionDrift[] {
+  const drifted: SourceQuestionDrift[] = [];
+  session.answers.forEach((answer, index) => {
+    if (!answer.sourceHash) {
+      return;
+    }
+    const source = sourceQuestionsById.get(answer.questionId);
+    if (!source) {
+      return;
+    }
+    if (computeQuestionHash(source) !== answer.sourceHash) {
+      drifted.push({
+        questionId: answer.questionId,
+        answerId: answer.answerId,
+        questionNumber: index + 1,
+      });
+    }
+  });
+  return drifted;
+}
+
+export function formatSourceDriftList(drifted: readonly SourceQuestionDrift[]): string {
+  return drifted.map((d) => `Q${d.questionNumber} (${d.questionId})`).join(", ");
+}
+
 /**
  * Copy the answer key from the source questions onto every answer, right before grading.
  * In-progress session notes carry no answer key (so the note itself cannot spoil the exam);
@@ -264,6 +341,7 @@ export function createSessionFromQuiz(
       guessed: false,
       solutionMd: key.solutionMd,
       rubricMd: key.rubricMd,
+      sourceHash: computeQuestionHash(question),
     };
   });
 
@@ -627,6 +705,9 @@ export function parseSession(text: string, path: string | null = null): Session 
       }
     }
 
+    const hashEntry = props.get("source_hash");
+    const sourceHash = hashEntry && hashEntry[1].trim() !== "" ? hashEntry[1].trim() : null;
+
     const subMap = new Map(section.subsections.map((sub) => [sub.heading, sub]));
     const qSub = subMap.get("Question") ?? subMap.get("Frage");
     const questionCopyMd = qSub ? subsectionContent(qSub) : "";
@@ -657,6 +738,7 @@ export function parseSession(text: string, path: string | null = null): Session 
       guessed,
       solutionMd,
       rubricMd,
+      sourceHash,
     });
   }
 
@@ -758,6 +840,9 @@ export function writeSession(session: Session): string {
     }
     if (answer.durationS !== null) {
       lines.push(`- duration_s: ${answer.durationS}`);
+    }
+    if (answer.sourceHash) {
+      lines.push(`- source_hash: ${answer.sourceHash}`);
     }
 
     lines.push("");

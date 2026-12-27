@@ -162,3 +162,54 @@ describe("grading prompts with handwritten answers", () => {
     expect(prompt).toContain("Read only that PDF");
   });
 });
+
+describe("transcriptions of handwritten answers", () => {
+  const paths = resolveStudyLayout("study", () => false);
+
+  it("parses an optional Transcription subsection and keeps it through validation", async () => {
+    const { parseReview, validateReview } = await import("../src/formats");
+    const session = parseSession(
+      [
+        "---", "exam: session", "format: 1", "session_id: s1", "quiz_id: q", "quiz_title: Q", "mode: exam",
+        "status: submitted", "started_at: 2026-12-16T18:03", "submitted_at: 2026-12-16T18:30", "---", "",
+        "## s1#001", "- question_id: q-001", "- type: free", "- max_points: 4", "",
+        "### Question", "Erklären Sie.", "", "### Answer",
+        "> _(handwritten)_ [[sessions/s1.pdf|s1.pdf]] · Question 1", "",
+      ].join("\n"),
+      "s1.md",
+    );
+    const review = parseReview(
+      [
+        "---", "exam: review", "format: 1", "session_id: s1", "date: 2026-12-17", "---", "",
+        "## s1#001", "- points: 3", "", "### Transcription", "Der Preis $p$ steigt, weil [?] knapp ist.", "",
+        "### Feedback", "Gut begründet.", "",
+        "## s1#002", "- points: 1", "", "### Feedback", "x", "",
+      ].join("\n"),
+      "r.md",
+    );
+    expect(review.entries["s1#001"]!.transcriptionMd).toBe("Der Preis $p$ steigt, weil [?] knapp ist.");
+    expect(review.entries["s1#001"]!.feedbackMd).toBe("Gut begründet.");
+    expect(review.entries["s1#002"]!.transcriptionMd).toBeNull();
+    const validated = validateReview(review, session);
+    expect(validated.entries["s1#001"]!.transcriptionMd).toContain("[?]");
+  });
+
+  it("asks the agent to transcribe once and to grade from a corrected transcription", () => {
+    const single = buildGradingPrompt("s1", "a.md", paths, "r", ["a.pdf"]);
+    expect(single).toContain("`### Transcription`");
+    expect(single).toContain("do not read the PDF again");
+    const all = buildGradeAllPendingPrompt(
+      [{ sessionFilePath: "a.md", reviewFilePath: "ra.md", reviewExists: false, handwrittenPdfPaths: ["a.pdf"] }],
+      paths,
+    );
+    expect(all).toContain("`### Transcription`");
+  });
+
+  it("builds a regrade prompt that uses the corrected text, not the PDF", async () => {
+    const { buildRegradeTranscriptionPrompt } = await import("../src/templates/agentFiles");
+    const prompt = buildRegradeTranscriptionPrompt("VWL/reviews/s1.md", "VWL/sessions/s1.md", ["s1#001"], paths);
+    expect(prompt).toContain("`VWL/reviews/s1.md` (entries `s1#001`)");
+    expect(prompt).toContain("Do not read the PDF again");
+    expect(prompt).toContain("study/validate.cjs");
+  });
+});

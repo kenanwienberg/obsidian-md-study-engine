@@ -55,6 +55,8 @@ export interface Answer {
   guessed: boolean;
   solutionMd: string | null;
   rubricMd: string | null;
+  /** Lightweight hash of the source question when the session started, to detect mid-run edits. */
+  sourceHash?: string | null;
 }
 
 export interface ReportedQuestion {
@@ -94,6 +96,8 @@ export interface ReviewEntry {
   readonly points: number | null;
   readonly errorTypes: readonly string[];
   readonly feedbackMd: string;
+  /** `### Transcription`: what the agent read from a handwritten answer (absent for typed answers). */
+  readonly transcriptionMd?: string | null;
   readonly line: number | null;
 }
 
